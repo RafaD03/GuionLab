@@ -35,17 +35,20 @@
   * Navegación por teclado ultra rápida: ciclo con <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd>, creación automática de diálogo con <kbd>Enter</kbd> tras personaje, y atajos numéricos <kbd>Ctrl + 1</kbd> a <kbd>6</kbd>.
   * **Panel lateral de referencia**: Consulta en vivo a tus personajes, localizaciones o escaleta en pantalla dividida mientras escribes el guion.
   * **Modo concentración a pantalla completa** (<kbd>F11</kbd>): Entorno limpio estilo máquina de escribir para escribir sin distracciones.
+  * **Paginación bajo demanda**: solo se dibujan las páginas visibles, por lo que un guion de cientos de páginas no ralentiza la escritura. Si una hoja desborda, se marca en rojo y se avisa en la barra de herramientas.
 
 ### 4. 👥 Modo colaborativo a 4 manos
 * Compatible con **Google Drive**, **Microsoft OneDrive** y **Dropbox**.
 * Detección automática de cambios externos en tiempo real: cuando tu compañero guarda, GuionLab te avisa y te permite recargar al instante sin pisar trabajo ni perder datos.
 * Respaldo preventivo automático en cada recarga compartida.
 
+> **Limitación de la colaboración:** la sincronización se basa en observar un único archivo `.guion` en una carpeta compartida. No hay fusión de cambios: el último en guardar sobrescribe el archivo. Está pensado para que los dos guionistas se turnen; evita editar el mismo proyecto a la vez.
+
 ### 5. 📋 Dossier, Versiones y Exportación PDF
 * **Exportación PDF profesional**:
   * **Solo Guion Literario**: Con portada reglamentaria, numeración de páginas en esquina superior derecha y proporciones de impresión exactas A4 sin fondos oscuros.
   * **Dossier de Venta Completo**: Unifica sinopsis, mundo, personajes con fotos, localizaciones, escaleta y tratamiento para presentar a productoras o concursos.
-* **Historial de versiones**: Guarda instantáneas de respaldo antes de hacer cambios importantes y restáuralas en cualquier momento.
+* **Historial de versiones**: Guarda instantáneas de respaldo antes de hacer cambios importantes y restáuralas en cualquier momento. Las instantáneas se comprimen y el historial tiene un tope de 3 MB para que un guion largo no inflar el archivo ni agotar la memoria interna.
 
 ---
 
@@ -70,7 +73,7 @@
 ## 🛠️ Instalación y Compilación desde el código fuente
 
 ### Requisitos previos
-* [Node.js](https://nodejs.org) (versión 18 LTS o superior recomendada).
+* [Node.js](https://nodejs.org) 22.12.0 o superior (requerido por Electron 45).
 * Git instalado en el sistema.
 
 ### 1. Clonar el repositorio
@@ -97,15 +100,15 @@ npm start
 ```bash
 npm run dist:win
 ```
-Generará el instalador autoejecutable NSIS en: `dist/GuionLab Setup 1.6.5.exe`.
+Generará el instalador autoejecutable NSIS en: `dist/GuionLab-Setup-1.7.0.exe`.
 
 ### 🐧 Linux (.deb y universal .tar.gz)
 ```bash
 npm run dist:linux
 ```
 Generará:
-* Paquete para Debian/Ubuntu/Mint: `dist/GuionLab_1.6.5_amd64.deb`
-* Paquete universal portable con script de instalación: `dist/GuionLab-v1.6.5-Linux.tar.gz`
+* Paquete para Debian/Ubuntu/Mint: `dist/GuionLab_1.7.0_amd64.deb`
+* Paquete universal portable con script de instalación: `dist/GuionLab-1.7.0-Linux.tar.gz`
 
 ### 🍎 macOS (.zip / .dmg)
 En ordenadores Mac, haz doble clic en `Iniciar-GuionLab-Mac.command` o ejecuta:

@@ -1,6 +1,6 @@
 {
   "name": "guion-studio",
-  "version": "1.6.6",
+  "version": "1.7.0",
   "description": "GuionLab: preproducción de guiones, personajes, sinopsis, estructura, escaleta y tratamiento",
   "author": {
     "name": "Rafael Dobón Romo",
@@ -14,7 +14,8 @@
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux && node scripts/build-linux-packages.js",
-    "dist:all": "electron-builder --win --mac --linux"
+    "dist:all": "electron-builder --win --mac --linux",
+    "gen:long": "node scripts/generate-long-script.js"
   },
   "devDependencies": {
     "electron": "^45.0.0",
@@ -68,6 +69,7 @@
     }
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "tar": "^7.5.22"
   }
 }

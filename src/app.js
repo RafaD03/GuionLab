@@ -14,10 +14,18 @@ if (!window.api) window.api = {
   saveAs: async () => null,
   renameFile: async () => ({ success: false }),
   createInitialProject: async () => ({ success: false }),
+  confirmClose: async () => 'dontsave',
+  forceClose: () => {},
+  onCloseRequested: () => {},
+  onExternalChange: () => {},
+  showInFolder: async () => false,
+  deleteFile: async () => ({ success: false }),
   checkUpdate: async () => ({ status: 'dev' }),
   installUpdateNow: async () => true,
   onUpdateStatus: () => {},
   pdf: async () => { try { window.print(); } catch (x) {} return null; },
+  compress: () => null,
+  decompress: () => null,
   onMenu: () => {}
 };
 
@@ -44,7 +52,11 @@ function applyConfig() {
   try { localStorage.setItem(KEY_CONFIG, JSON.stringify(CFG)); } catch (e) {}
 }
 
-const $ = s => document.querySelector(s), M = $('#main'), uid = () => Math.random().toString(36).slice(2, 8);
+const $ = s => document.querySelector(s), M = $('#main');
+const uid = () => {
+  try { return crypto.randomUUID().replace(/-/g, ''); }
+  catch (e) { return Math.random().toString(36).slice(2, 10); }
+};
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const safePhoto = p => {
   if (typeof p !== 'string') return '';
@@ -134,10 +146,12 @@ function norm(o) {
   }));
 
   if (!Array.isArray(o.vers)) o.vers = [];
+  // Las instantáneas se guardan como JSON en texto (ver snap()); admite también
+  // el formato antiguo como objeto para no perder versiones ya existentes.
   o.vers = o.vers.map(v => ({
     l: String(v?.l || ''),
     d: String(v?.d || ''),
-    s: v?.s && typeof v.s === 'object' ? v.s : null
+    s: typeof v?.s === 'string' ? v.s : (v?.s && typeof v.s === 'object' ? v.s : null)
   }));
 
   const VALID_TYPES = ['scene', 'action', 'character', 'dialogue', 'parenthetical', 'transition'];
@@ -258,17 +272,30 @@ let curScriptBlock = 0;
 let scriptSplit = false;
 let scriptRefTab = 'chars';
 let isScriptFs = false;
+let paginationSig = '';
+let paginateTimer = null;
+let scriptPages = [[]];
+let blockPageMap = [];
+let renderedStart = 0;
+let renderedEnd = -1;
+let scrollRaf = null;
+const PAGE_STEP = 1056 + 36; // altura de hoja + gap del contenedor
+
+let storageFull = false;
 
 function persist(sync, saveToDisk = false) {
   if (inLauncher || !currentId) return;
   const j = JSON.stringify(S);
   try {
     localStorage.setItem(KEY_PROJ + currentId, j);
-  } catch (e) {}
+    storageFull = false;
+  } catch (e) {
+    storageFull = true;
+  }
   updateCurrentInRecents();
 
   if (!filePath) {
-    st('Borrador local · guarda con Ctrl+S');
+    st(storageFull ? '⚠ Memoria interna llena: guarda en un archivo con Ctrl+S' : 'Borrador local · guarda con Ctrl+S');
     return;
   }
 
@@ -373,7 +400,7 @@ async function handleTitleRename(newTitle) {
 }
 
 async function openRecent(id) {
-  if (!inLauncher && currentId && pending) persist(true, false);
+  if (!inLauncher && currentId && pending) persist(true, true);
   const list = getRecents();
   const item = list.find(x => x.id === id);
   if (!item) return;
@@ -428,7 +455,7 @@ let currentHelpCloud = 'drive';
 function renderCollabCloudGuide(cloud) {
   if (cloud === 'onedrive') {
     return `
-      <div style="background:rgba(0,120,212,0.08);border:1px solid rgba(0,120,212,0.25);border-radius:8px;padding:12px 14px;margin-bottom:14px">
+      <div style="background:rgba(0,120,212,0.08);border:1px solid rgba(0,120,212,0.25);border-radius:3px;padding:12px 14px;margin-bottom:14px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px">
           <b style="font-size:13px;color:var(--ink);display:flex;align-items:center;gap:6px">
             <span>🟦</span> Microsoft OneDrive (Integrado en Windows)
@@ -443,7 +470,7 @@ function renderCollabCloudGuide(cloud) {
         </span>
       </div>
 
-      <div style="background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:12px 14px;margin-bottom:14px">
+      <div style="background:var(--sf);border:1px solid var(--ln);border-radius:3px;padding:12px 14px;margin-bottom:14px">
         <b style="font-size:12px;color:var(--ink);display:block;margin-bottom:8px">📖 Pasos para colaborar con OneDrive:</b>
         <div style="display:flex;flex-direction:column;gap:10px;font-size:12px;color:var(--mu);line-height:1.55">
           <div>
@@ -470,7 +497,7 @@ function renderCollabCloudGuide(cloud) {
 
   if (cloud === 'dropbox') {
     return `
-      <div style="background:rgba(0,97,254,0.08);border:1px solid rgba(0,97,254,0.25);border-radius:8px;padding:12px 14px;margin-bottom:14px">
+      <div style="background:rgba(0,97,254,0.08);border:1px solid rgba(0,97,254,0.25);border-radius:3px;padding:12px 14px;margin-bottom:14px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px">
           <b style="font-size:13px;color:var(--ink);display:flex;align-items:center;gap:6px">
             <span>📦</span> Dropbox para ordenadores
@@ -485,7 +512,7 @@ function renderCollabCloudGuide(cloud) {
         </span>
       </div>
 
-      <div style="background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:12px 14px;margin-bottom:14px">
+      <div style="background:var(--sf);border:1px solid var(--ln);border-radius:3px;padding:12px 14px;margin-bottom:14px">
         <b style="font-size:12px;color:var(--ink);display:block;margin-bottom:8px">📖 Pasos para colaborar con Dropbox:</b>
         <div style="display:flex;flex-direction:column;gap:10px;font-size:12px;color:var(--mu);line-height:1.55">
           <div>
@@ -510,7 +537,7 @@ function renderCollabCloudGuide(cloud) {
 
   // Google Drive
   return `
-    <div style="background:var(--ac-glow);border:1px solid var(--ac);border-radius:8px;padding:12px 14px;margin-bottom:14px">
+    <div style="background:var(--ac-glow);border:1px solid var(--ac);border-radius:3px;padding:12px 14px;margin-bottom:14px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px">
         <b style="font-size:13px;color:var(--ink);display:flex;align-items:center;gap:6px">
           <span>☁️</span> Google Drive para ordenadores
@@ -525,7 +552,7 @@ function renderCollabCloudGuide(cloud) {
       </span>
     </div>
 
-    <div style="background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:12px 14px;margin-bottom:14px">
+    <div style="background:var(--sf);border:1px solid var(--ln);border-radius:3px;padding:12px 14px;margin-bottom:14px">
       <b style="font-size:12px;color:var(--ink);display:block;margin-bottom:8px">📖 Pasos para colaborar con Google Drive:</b>
       <div style="display:flex;flex-direction:column;gap:10px;font-size:12px;color:var(--mu);line-height:1.55">
         <div>
@@ -540,7 +567,7 @@ function renderCollabCloudGuide(cloud) {
           <ol style="margin:2px 0 0;padding-left:18px">
             <li>Entra en <a href="https://drive.google.com" data-a="opendriveweb" style="color:var(--ac);text-decoration:underline">drive.google.com</a> y ve a <b>«Compartido conmigo»</b>.</li>
             <li>Haz <b>clic derecho sobre la carpeta</b> y selecciona <b>«Añadir acceso directo a Mi unidad»</b> (imprescindible para que se descargue a tu disco duro).</li>
-            <li>¡Listo! Cierra esta ventana y en GuionLab pulsa <b>«Abrir archivo…»</b> (<kbd>Ctrl + O</kbd>) para abrir el <code>.guion</code> desde tu disco G:.</li>
+            <li>¡Listo! Cierra esta ventana y en GuionLab pulsa <b>«Abrir archivo…»</b> (<kbd>Ctrl + O</kbd>) para abrir el <code>.guion</code> desde tu carpeta de Google Drive.</li>
           </ol>
         </div>
       </div>
@@ -584,7 +611,7 @@ function showNewProjectModal() {
         </div>
       </div>
 
-      <div id="collab-fields" style="display:none;background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:16px;margin-bottom:18px">
+      <div id="collab-fields" style="display:none;background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:16px;margin-bottom:18px">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px;flex-wrap:wrap">
           <b style="font-size:11px;color:var(--mu)">ELIGE TU SERVICIO EN LA NUBE:</b>
           <div style="display:flex;gap:4px">
@@ -630,7 +657,7 @@ function showNewProjectModal() {
 function renderHelpBody(helpTab) {
   if (helpTab === 'collab') {
     return `
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:8px;background:var(--bg);padding:8px 12px;border-radius:8px;border:1px solid var(--ln);flex-wrap:wrap">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:8px;background:var(--bg);padding:8px 12px;border-radius:3px;border:1px solid var(--ln);flex-wrap:wrap">
         <b style="font-size:12px;color:var(--ink)">Elige tu servicio de almacenamiento en la nube:</b>
         <div style="display:flex;gap:6px">
           <button class="sub-btn${currentHelpCloud === 'drive' ? ' on' : ''}" data-a="switchhelpcloud" data-cloud="drive">☁️ Google Drive</button>
@@ -643,7 +670,7 @@ function renderHelpBody(helpTab) {
         ${renderCollabCloudGuide(currentHelpCloud)}
       </div>
 
-      <div style="background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:14px;margin-top:12px">
+      <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:14px;margin-top:12px">
         <b style="color:var(--ink);font-size:13px;display:block;margin-bottom:6px">🔄 ¿Cómo funciona la sincronización en vivo?</b>
         <p style="margin:0;font-size:12px;color:var(--mu);line-height:1.6">
           Funciona exactamente igual con <b>Google Drive</b>, <b>OneDrive</b> o <b>Dropbox</b>: cada vez que cualquiera de los dos guarda (<kbd>Ctrl + S</kbd>), GuionLab detecta el cambio en el archivo compartido en menos de 1 segundo y muestra un aviso amarillo arriba:
@@ -655,7 +682,7 @@ function renderHelpBody(helpTab) {
   } else if (helpTab === 'shortcuts') {
     return `
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:12px 14px">
+        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:12px 14px">
           <b style="color:var(--ink);font-size:13px;display:block;margin-bottom:8px">📁 Proyecto y archivos</b>
           <table style="width:100%;font-size:12px;line-height:1.8;color:var(--mu)">
             <tr><td><kbd>Ctrl + S</kbd></td><td>Guardar cambios</td></tr>
@@ -667,7 +694,7 @@ function renderHelpBody(helpTab) {
           </table>
         </div>
 
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:12px 14px">
+        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:12px 14px">
           <b style="color:var(--ink);font-size:13px;display:block;margin-bottom:8px">📄 Exportación PDF</b>
           <table style="width:100%;font-size:12px;line-height:1.8;color:var(--mu)">
             <tr><td><kbd>Ctrl + Shift + P</kbd></td><td>Exportar Guion literario PDF</td></tr>
@@ -678,7 +705,7 @@ function renderHelpBody(helpTab) {
         </div>
       </div>
 
-      <div style="background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:12px 14px;margin-top:12px">
+      <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:12px 14px;margin-top:12px">
         <b style="color:var(--ink);font-size:13px;display:block;margin-bottom:8px">✍️ Editor de Guion Literario</b>
         <table style="width:100%;font-size:12px;line-height:1.8;color:var(--mu)">
           <tr><td style="width:140px"><kbd>Tab</kbd></td><td>Ciclar tipo de bloque (Escena ➔ Acción ➔ Personaje ➔ Diálogo ➔ Acotación ➔ Transición)</td></tr>
@@ -692,19 +719,19 @@ function renderHelpBody(helpTab) {
   } else if (helpTab === 'phases') {
     return `
       <div style="display:flex;flex-direction:column;gap:10px">
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:10px 14px">
+        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
           <b style="color:var(--ink);font-size:13px">1. 💡 Desarrollo (Portada, Sinopsis, Estructura, Notas)</b>
           <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Define el título, logline, sinopsis completa, la estructura dramática (Beat Sheet, 3 Actos o Harmon) y tus notas de desarrollo.</p>
         </div>
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:10px 14px">
+        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
           <b style="color:var(--ink);font-size:13px">2. 🌍 Mundo (Lógica del mundo, Personajes, Localizaciones)</b>
           <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Worldbuilding completo (geografía, sociedad, política, economía, magia y tecnología), fichas tridimensionales de personajes y catálogo de lugares.</p>
         </div>
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:10px 14px">
+        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
           <b style="color:var(--ink);font-size:13px">3. ✍️ Escritura (Escaleta, Tratamiento, Guion)</b>
           <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Secuencia cada escena en tarjetas reordenables, desarróllala en prosa y escribe el guion con formato profesional estándar.</p>
         </div>
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:10px 14px">
+        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
           <b style="color:var(--ink);font-size:13px">4. 📋 Dossier y Extras (Dossier, Versiones)</b>
           <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Consulta el dossier de venta completo (incluyendo el mundo) y gestiona instantáneas de respaldo de tu proyecto.</p>
         </div>
@@ -835,7 +862,7 @@ function showRenameModal(item) {
       </div>
 
       ${hasPath ? `
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:10px 12px;margin-bottom:18px;font-size:12px">
+        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 12px;margin-bottom:18px;font-size:12px">
           <span style="color:var(--mu);display:block;margin-bottom:2px">Archivo en disco actual:</span>
           <code style="word-break:break-all;color:var(--ink)">${esc(item.path)}</code>
         </div>
@@ -896,7 +923,7 @@ async function createNewProject(opts = {}) {
 
 function goHome() {
   if (!inLauncher && currentId) {
-    persist(true, false);
+    persist(true, true);
   }
   const b = $('#collab-banner');
   if (b) b.style.display = 'none';
@@ -933,7 +960,7 @@ function showDeleteProjectModal(id) {
     <div class="modal-card" style="max-width:520px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
         <div style="display:flex;align-items:center;gap:12px">
-          <div style="width:42px;height:42px;border-radius:10px;background:rgba(224,86,74,0.15);border:1px solid rgba(224,86,74,0.35);display:flex;align-items:center;justify-content:center;font-size:22px;flex:none">
+          <div style="width:42px;height:42px;border-radius:3px;background:rgba(224,86,74,0.15);border:1px solid rgba(224,86,74,0.35);display:flex;align-items:center;justify-content:center;font-size:22px;flex:none">
             🗑️
           </div>
           <div>
@@ -944,7 +971,7 @@ function showDeleteProjectModal(id) {
         <button class="btn g sm" data-a="cancelmodal" style="padding:4px 8px;font-size:13px">✕</button>
       </div>
 
-      <div style="background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:12px 16px;margin-bottom:14px">
+      <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:12px 16px;margin-bottom:14px">
         <b style="font-size:16px;color:var(--ink);display:block;margin-bottom:3px">«${esc(title)}»</b>
         ${hasPath ? `
           <div style="font-size:12px;color:var(--mu);font-family:monospace;word-break:break-all">
@@ -957,7 +984,7 @@ function showDeleteProjectModal(id) {
         `}
       </div>
 
-      <div style="background:rgba(224,86,74,0.08);border-left:3px solid #e0564a;border-radius:6px;padding:12px 14px;margin-bottom:20px;font-size:13px;line-height:1.5;color:var(--ink)">
+      <div style="background:rgba(224,86,74,0.08);border-left:3px solid #e0564a;border-radius:3px;padding:12px 14px;margin-bottom:20px;font-size:13px;line-height:1.5;color:var(--ink)">
         <b>⚠️ ¿Estás seguro de que quieres continuar?</b><br>
         ${hasPath ?
           'Si confirmas, el archivo se <b>eliminará de tu almacenamiento</b> (disco de tu ordenador o carpeta sincronizada en Drive / Dropbox / OneDrive) y desaparecerá de la lista de GuionLab.' :
@@ -976,7 +1003,7 @@ function showDeleteProjectModal(id) {
 }
 
 async function fOpen() {
-  if (!inLauncher && currentId && pending) persist(true, false);
+  if (!inLauncher && currentId && pending) persist(true, true);
   const r = await api.open();
   if (!r) return;
   if (!r.data || !r.data.cover) {
@@ -1026,13 +1053,17 @@ async function fPdf() {
   document.documentElement.setAttribute('data-theme', 'light');
   document.body.classList.add('printing-dossier');
   render();
-  await new Promise(r => setTimeout(r, 200));
-  const p = await api.pdf(S.cover?.title || 'Proyecto', 'dossier');
-  document.body.classList.remove('printing-dossier');
-  if (prevTheme) document.documentElement.setAttribute('data-theme', prevTheme);
-  else document.documentElement.removeAttribute('data-theme');
-  tab = t;
-  render();
+  let p = null;
+  try {
+    await new Promise(r => setTimeout(r, 200));
+    p = await api.pdf(S.cover?.title || 'Proyecto', 'dossier');
+  } finally {
+    document.body.classList.remove('printing-dossier');
+    if (prevTheme) document.documentElement.setAttribute('data-theme', prevTheme);
+    else document.documentElement.removeAttribute('data-theme');
+    tab = t;
+    render();
+  }
   st(p ? 'Dossier PDF exportado ✓' : '');
 }
 
@@ -1532,7 +1563,7 @@ const V = {
       <div style="flex:1">
         <b style="font-size:16px;display:block;margin-bottom:4px">Actualizaciones automáticas</b>
         <span class="mu" style="font-size:14px;line-height:1.4;display:block">
-          Versión instalada: <b>v1.6.6</b> · Conectado con GitHub Releases.
+          Versión instalada: <b>v1.7.0</b> · Conectado con GitHub Releases.
           <span id="cfg-update-status" style="display:block;margin-top:4px;color:var(--ac);font-weight:600"></span>
         </span>
       </div>
@@ -1619,7 +1650,7 @@ function renderLauncher() {
 
     <div class="launcher-footer">
       <span class="lf-left">Developed by Rafa Dobón</span>
-      <span class="lf-right">v1.6.6</span>
+      <span class="lf-right">v1.7.0</span>
     </div>
   </div>`;
 }
@@ -1721,9 +1752,10 @@ function getScriptStats() {
   return { scenes, words: totalWords, pages };
 }
 
-function renderPagesHtml(paginated) {
+function renderPagesHtml(paginated, start = 0, end = paginated.length - 1) {
   const totalPages = paginated.length;
-  return paginated.map((pageItems, pageIdx) => {
+  return paginated.slice(start, end + 1).map((pageItems, localIdx) => {
+    const pageIdx = start + localIdx;
     const pageNum = pageIdx + 1;
     const blocksHtml = pageItems.map(item => {
       const b = item.block;
@@ -1754,23 +1786,115 @@ function renderPagesHtml(paginated) {
   }).join('');
 }
 
-function refreshScriptPages(targetBlockIndex, cursorOffset = 0) {
+function computeBlockPageMap() {
+  blockPageMap = [];
+  scriptPages.forEach((items, p) => items.forEach(item => { blockPageMap[item.index] = p; }));
+}
+
+function syncPaginationState() {
+  scriptPages = paginateScript(S.script);
+  paginationSig = scriptPages.map(p => p.length).join(',');
+  computeBlockPageMap();
+}
+
+function visiblePageRange() {
+  if (!scriptPages.length) return [0, 0];
   const wrap = M.querySelector('.script-pages-wrap');
-  if (!wrap) {
-    render();
-    if (typeof targetBlockIndex === 'number') focusScriptBlock(targetBlockIndex, cursorOffset);
-    return;
-  }
-  const paginated = paginateScript(S.script);
-  wrap.innerHTML = renderPagesHtml(paginated);
+  if (!wrap) return [0, Math.min(4, scriptPages.length - 1)];
+  const wrapTop = wrap.getBoundingClientRect().top + window.scrollY;
+  const first = Math.floor((window.scrollY - wrapTop) / PAGE_STEP) - 1;
+  const span = Math.ceil((window.innerHeight || 800) / PAGE_STEP) + 3;
+  const start = Math.max(0, Math.min(first, scriptPages.length - 1));
+  const end = Math.max(start, Math.min(scriptPages.length - 1, first + span));
+  return [start, end];
+}
+
+function updateScriptStats() {
   const stats = getScriptStats();
   const statsTxt = `~${stats.pages} ${stats.pages === 1 ? 'pág' : 'págs'} · ${stats.scenes} escenas · ${stats.words} palabras`;
   const stEl = document.querySelector('.script-stats span');
   if (stEl) stEl.textContent = statsTxt;
   const fsStats = $('#fs-stats');
   if (fsStats) fsStats.textContent = statsTxt;
-  if (typeof targetBlockIndex === 'number') focusScriptBlock(targetBlockIndex, cursorOffset);
 }
+
+let overflowTimer = null;
+function flagOverflowingPages() {
+  let bad = 0;
+  M.querySelectorAll('.script-page-body').forEach(body => {
+    const sheet = body.closest('.script-page-sheet');
+    const overflow = body.scrollHeight > body.clientHeight + 2;
+    if (sheet) sheet.classList.toggle('page-overflow', overflow);
+    if (overflow) bad++;
+  });
+  const warn = document.querySelector('.script-overflow-warning');
+  if (warn) {
+    warn.style.display = bad ? 'inline' : 'none';
+    warn.textContent = bad ? `⚠ ${bad} página${bad > 1 ? 's' : ''} con texto recortado` : '';
+  }
+}
+
+// Solo genera las hojas visibles (más un margen). El resto se sustituye por
+// separadores de la misma altura para no perder la posición de desplazamiento.
+function renderScriptWindow(targetBlockIndex, cursorOffset = 0, doFocus = true) {
+  clearTimeout(paginateTimer);
+  const wrap = M.querySelector('.script-pages-wrap');
+  if (!wrap) {
+    render();
+    if (typeof targetBlockIndex === 'number') focusScriptBlock(targetBlockIndex, cursorOffset);
+    return;
+  }
+
+  syncPaginationState();
+  let [start, end] = visiblePageRange();
+  if (typeof targetBlockIndex === 'number') {
+    const p = blockPageMap[targetBlockIndex] || 0;
+    if (p < start || p > end) {
+      start = Math.max(0, p - 1);
+      end = Math.min(scriptPages.length - 1, p + 1);
+    }
+  }
+
+  const before = start > 0 ? `<div class="script-page-spacer" style="height:${start * PAGE_STEP - 36}px"></div>` : '';
+  const afterPages = scriptPages.length - 1 - end;
+  const after = afterPages > 0 ? `<div class="script-page-spacer" style="height:${afterPages * PAGE_STEP - 36}px"></div>` : '';
+  wrap.innerHTML = before + renderPagesHtml(scriptPages, start, end) + after;
+  renderedStart = start;
+  renderedEnd = end;
+  updateScriptStats();
+  flagOverflowingPages();
+
+  if (doFocus && typeof targetBlockIndex === 'number') focusScriptBlock(targetBlockIndex, cursorOffset);
+}
+
+function refreshScriptPages(targetBlockIndex, cursorOffset = 0) {
+  renderScriptWindow(targetBlockIndex, cursorOffset);
+}
+
+function onScriptScroll() {
+  const raf = window.requestAnimationFrame || (fn => setTimeout(fn, 16));
+  if (scrollRaf) return;
+  scrollRaf = raf(() => {
+    scrollRaf = null;
+    if (inLauncher || tab !== 'script' || !currentId) return;
+    const wrap = M.querySelector('.script-pages-wrap');
+    if (!wrap) return;
+    const [start, end] = visiblePageRange();
+    if (start === renderedStart && end === renderedEnd) return;
+
+    // Si hay un bloque con el foco, mantenlo en la ventana y conserva el cursor.
+    const active = document.activeElement;
+    const activeIdx = active && active.dataset && active.dataset.si != null ? +active.dataset.si : null;
+    if (activeIdx != null) {
+      const p = blockPageMap[activeIdx];
+      if (p >= start && p <= end) return;
+      renderScriptWindow(activeIdx, active.selectionStart || 0);
+      return;
+    }
+    renderScriptWindow();
+  });
+}
+window.addEventListener('scroll', onScriptScroll, { passive: true });
 
 function renderRefContent() {
   if (scriptRefTab === 'chars') {
@@ -1881,9 +2005,6 @@ function renderScriptView() {
     </button>
   `).join('');
 
-  const paginated = paginateScript(S.script);
-  const pagesHtml = renderPagesHtml(paginated);
-
   const refHtml = `
     <div class="ref-pane">
       <div class="ref-head">
@@ -1917,6 +2038,7 @@ function renderScriptView() {
           <div class="script-stats">
             <span>${statsTxt}</span>
           </div>
+          <span class="script-overflow-warning" style="display:none"></span>
           ${S.scenes && S.scenes.length && S.script.length <= 1 && !S.script[0].text ? `<button class="btn g sm" data-a="importescaleta" title="Importar escenas de la escaleta">+ Importar escaleta</button>` : ''}
           <button class="btn ${scriptSplit ? '' : 'g'} sm" data-a="togglesplit" title="Mostrar u ocultar panel de referencias lateral">
             ${scriptSplit ? '✕ Cerrar panel' : '◫ Panel de referencias'}
@@ -1927,9 +2049,7 @@ function renderScriptView() {
         </div>
       </div>
       <div class="script-split-wrap${scriptSplit ? '' : ' no-split'}">
-        <div class="script-pages-wrap">
-          ${pagesHtml}
-        </div>
+        <div class="script-pages-wrap"></div>
         ${scriptSplit ? refHtml : ''}
       </div>
     </div>
@@ -1938,6 +2058,8 @@ function renderScriptView() {
 
 function setScriptBlockType(i, type) {
   if (!S.script[i]) return;
+  const taEl = M.querySelector(`textarea[data-si="${i}"]`);
+  const pos = taEl ? taEl.selectionStart : S.script[i].text.length;
   if (type === 'character' && S.script[i].text) {
     S.script[i].text = S.script[i].text.toUpperCase();
   } else if (type === 'parenthetical' && S.script[i].text.trim()) {
@@ -1946,27 +2068,17 @@ function setScriptBlockType(i, type) {
   S.script[i].type = type;
   curScriptBlock = i;
   save();
-  const blockEl = M.querySelector(`.sb-block[data-i="${i}"]`);
-  if (blockEl) {
-    blockEl.className = `sb-block sb-${type}`;
-    blockEl.dataset.type = type;
-    const badge = blockEl.querySelector('.sb-badge');
-    if (badge) badge.textContent = type;
-    const ta = blockEl.querySelector('textarea');
-    if (ta) {
-      ta.value = S.script[i].text;
-      ta.placeholder = getPlaceholderForType(type);
-    }
-    document.querySelectorAll('.format-pills button').forEach(btn => {
-      btn.classList.toggle('on', btn.dataset.type === type);
-    });
-  } else {
-    render();
-    focusScriptBlock(i);
-  }
+  // Cambiar el tipo cambia también la altura estimada del bloque: hay que
+  // recalcular la paginación, no solo la clase visual del bloque.
+  refreshScriptPages(i, pos);
 }
 
 function focusScriptBlock(idx, pos) {
+  if (typeof idx !== 'number') return;
+  if (!M.querySelector(`textarea[data-si="${idx}"]`)) {
+    // El bloque está en una página no renderizada: la incorpora a la ventana.
+    renderScriptWindow(idx, pos, false);
+  }
   setTimeout(() => {
     const ta = M.querySelector(`textarea[data-si="${idx}"]`);
     if (ta) {
@@ -2073,14 +2185,17 @@ async function fPdfScript() {
   M.innerHTML = `<div class="script-print-container" style="font-family:'Courier Prime',Courier,monospace;font-size:12pt;line-height:1.25;font-weight:normal;color:#000;background:#ffffff;width:210mm;margin:0 auto">${titlePageHtml}${scriptPagesHtml}</div>`;
 
   st('Generando PDF del guion…');
-  await new Promise(r => setTimeout(r, 250));
-  const p = await api.pdf(title, 'guion');
-
-  document.body.classList.remove('printing-script');
-  if (prevTheme) document.documentElement.setAttribute('data-theme', prevTheme);
-  else document.documentElement.removeAttribute('data-theme');
-  M.className = oldClass;
-  M.innerHTML = oldContent;
+  let p = null;
+  try {
+    await new Promise(r => setTimeout(r, 250));
+    p = await api.pdf(title, 'guion');
+  } finally {
+    document.body.classList.remove('printing-script');
+    if (prevTheme) document.documentElement.setAttribute('data-theme', prevTheme);
+    else document.documentElement.removeAttribute('data-theme');
+    M.className = oldClass;
+    M.innerHTML = oldContent;
+  }
   st(p ? 'PDF del guion exportado ✓' : '');
 }
 
@@ -2148,6 +2263,7 @@ function render() {
   setTtl();
   cnt();
   updateHeaderHeight();
+  if (tab === 'script') renderScriptWindow();
 }
 
 function updateHeaderHeight() {
@@ -2159,7 +2275,7 @@ function updateHeaderHeight() {
     }
   }
 }
-window.addEventListener('resize', updateHeaderHeight);
+window.addEventListener('resize', () => { updateHeaderHeight(); onScriptScroll(); });
 
 function mv(a, b) {
   if (b < 0 || b >= S.scenes.length || a == b) return;
@@ -2169,9 +2285,39 @@ function mv(a, b) {
   render();
 }
 
+const SNAPSHOT_BUDGET = 3 * 1024 * 1024; // tope de instantáneas dentro del .guion
+
 function snap(l) {
-  S.vers.unshift({ l, d: new Date().toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' }), s: JSON.stringify({ ...S, vers: [] }) });
+  const raw = JSON.stringify({ ...S, vers: [] });
+  let s = raw;
+  try {
+    const gz = api.compress ? api.compress(raw) : null;
+    if (gz) s = 'gz:' + gz;
+  } catch (e) {}
+  S.vers.unshift({ l, d: new Date().toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' }), s });
   S.vers = S.vers.slice(0, 20);
+
+  // Conserva las más recientes sin pasar del presupuesto (evita superar la
+  // cuota de localStorage y hace que guardar siga siendo rápido).
+  let total = 0;
+  const kept = [];
+  for (const v of S.vers) {
+    const size = typeof v.s === 'string' ? v.s.length : 0;
+    if (kept.length && total + size > SNAPSHOT_BUDGET) break;
+    kept.push(v);
+    total += size;
+  }
+  S.vers = kept;
+}
+
+function readSnapshot(s) {
+  if (typeof s === 'string') {
+    if (s.startsWith('gz:')) {
+      try { return api.decompress ? api.decompress(s.slice(3)) : null; } catch (e) { return null; }
+    }
+    return s;
+  }
+  return s && typeof s === 'object' ? JSON.stringify(s) : null;
 }
 
 function deleteCharIndex(idx) {
@@ -2338,19 +2484,22 @@ const A = {
 
     const list = getRecents();
     const item = list.find(x => x.id === id);
+    let deletionFailed = false;
     if (item && item.path && window.api && window.api.deleteFile) {
       try {
         const res = await api.deleteFile(item.path);
         if (res && res.error) {
+          deletionFailed = true;
           alert('No se pudo eliminar el archivo físico: ' + res.error);
         }
       } catch (err) {
+        deletionFailed = true;
         console.error('Error al borrar archivo físico:', err);
       }
     }
 
     removeRecent(id);
-    st('🗑️ Proyecto eliminado del almacenamiento');
+    st(deletionFailed ? 'Proyecto quitado de la lista; el archivo sigue en disco' : '🗑️ Proyecto eliminado del almacenamiento');
     return false;
   },
   showfolder(i, t) {
@@ -2529,9 +2678,21 @@ const A = {
   delv(i) { S.vers.splice(i, 1); },
   rv(i) {
     const v = S.vers[i];
+    if (!v) return;
+    let data = null;
+    try {
+      const raw = readSnapshot(v.s);
+      if (raw) data = JSON.parse(raw);
+    } catch (e) {}
+    if (!data || typeof data !== 'object') {
+      alert('Esta versión no contiene una instantánea válida y no se puede restaurar.');
+      return;
+    }
     snap('Antes de restaurar');
-    S = norm({ ...blank(), ...JSON.parse(v.s), vers: S.vers });
+    const vers = S.vers;
+    S = norm({ ...blank(), ...data, vers });
     cur = null;
+    curScriptBlock = 0;
   },
   tpl(i, t) { S.tpl = t.dataset.v; },
   skel() {
@@ -2597,6 +2758,7 @@ api.onMenu(c => {
   else if (c == 'pdf' && !inLauncher) fPdf();
   else if (c == 'pdf-script' && !inLauncher) fPdfScript();
   else if (c == 'config') {
+    inLauncher = false;
     tab = 'config';
     render();
   }
@@ -2613,8 +2775,11 @@ async function reloadExternalFile() {
   const r = await api.readPath(filePath);
   if (r && r.data) {
     snap('Antes de recargar cambios de compañero');
-    S = norm({ ...blank(), ...r.data });
+    const vers = S.vers;
+    S = norm({ ...blank(), ...r.data, vers });
     isDirty = false;
+    curScriptBlock = 0;
+    persist(true, false);
     render();
     st('Guion recargado con los últimos cambios del archivo ✓');
   } else {
@@ -2706,6 +2871,10 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-t],[data-a],[data-phase],.pc-card,.mode-card');
   if (!t) return;
 
+  // Los enlaces de las guías abren el navegador vía API: evita además
+  // que el propio <a> intente navegar dentro de la aplicación.
+  if (t.tagName === 'A') e.preventDefault();
+
   const modeCard = t.closest('.mode-card');
   if (modeCard) {
     A.pickmode(null, modeCard);
@@ -2784,6 +2953,16 @@ M.addEventListener('input', e => {
       if (stEl) stEl.textContent = txt;
       const fsStats = $('#fs-stats');
       if (fsStats) fsStats.textContent = txt;
+      // Si el texto ha cambiado los saltos de página, regenera las hojas
+      // tras una pausa breve para no perder el cursor en cada pulsación.
+      const sig = paginateScript(S.script).map(p => p.length).join(',');
+      if (sig !== paginationSig) {
+        const pos = t.selectionStart;
+        clearTimeout(paginateTimer);
+        paginateTimer = setTimeout(() => refreshScriptPages(idx, pos), 600);
+      }
+      clearTimeout(overflowTimer);
+      overflowTimer = setTimeout(flagOverflowingPages, 300);
     }
     return;
   }
@@ -2917,6 +3096,7 @@ M.addEventListener('keydown', e => {
             if (bTa) bTa.dataset.si = idx + 1;
           }
         });
+        syncPaginationState();
 
         document.querySelectorAll('.format-pills button').forEach(btn => {
           btn.classList.toggle('on', btn.dataset.type === nextType);
@@ -2967,6 +3147,7 @@ M.addEventListener('keydown', e => {
             if (bTa) bTa.dataset.si = idx - 1;
           }
         });
+        syncPaginationState();
 
         const stats = getScriptStats();
         const txt = `~${stats.pages} ${stats.pages === 1 ? 'pág' : 'págs'} · ${stats.scenes} escenas · ${stats.words} palabras`;

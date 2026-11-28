@@ -1,6 +1,6 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), zlib = require('zlib');
 let win;
 let forceQuit = false;
 let fileToOpenOnStartup = null;
@@ -12,13 +12,49 @@ if (process.argv.length >= 2) {
 }
 const FILT = [{ name: 'Proyecto de GuionLab', extensions: ['guion', 'json'] }];
 const send = c => win && win.webContents.send('menu', c);
-const safe = s => String(s || 'Proyecto').replace(/[\\/:*?"<>|]/g, '').trim() || 'Proyecto';
+const safe = s => {
+  const base = String(s || 'Proyecto').replace(/[\\/:*?"<>|]/g, '').replace(/[. ]+$/g, '').trim();
+  // Nombres reservados de Windows (con o sin extensión).
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base)) return 'Proyecto';
+  return base || 'Proyecto';
+};
+
+// Escritura atómica: se escribe en un temporal y se renombra, de modo que un
+// corte de luz nunca deje un .guion a medias.
+function writeProjectFile(target, data) {
+  const tmp = target + '.tmp_' + process.pid + '_' + Date.now();
+  try {
+    fs.writeFileSync(tmp, data, 'utf8');
+    fs.renameSync(tmp, target);
+  } catch (err) {
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (e) {}
+    throw err;
+  }
+}
 
 function isValidProjectPath(p) {
   if (typeof p !== 'string' || !p.trim()) return false;
   const ext = path.extname(p).toLowerCase();
   return ext === '.guion' || ext === '.json';
 }
+
+// Las instantáneas de versiones viajan comprimidas para que un guion largo
+// no multiplique su tamaño por el número de versiones guardadas.
+ipcMain.on('snapshot:compressSync', (e, json) => {
+  try {
+    e.returnValue = zlib.deflateSync(Buffer.from(json, 'utf8'), { level: 6 }).toString('base64');
+  } catch (err) {
+    e.returnValue = null;
+  }
+});
+
+ipcMain.on('snapshot:decompressSync', (e, b64) => {
+  try {
+    e.returnValue = zlib.inflateSync(Buffer.from(b64, 'base64')).toString('utf8');
+  } catch (err) {
+    e.returnValue = null;
+  }
+});
 
 function createWindow() {
   win = new BrowserWindow({
@@ -207,8 +243,8 @@ ipcMain.handle('file:write', (e, data, p) => {
   const target = (p && isValidProjectPath(p)) ? path.resolve(p) : activeFilePath;
   if (!target || !isValidProjectPath(target) || typeof data !== 'string') return false;
   try {
+    writeProjectFile(target, data);
     lastKnownContent = data;
-    fs.writeFileSync(target, data, 'utf8');
     activeFilePath = target;
     startFileWatcher(target);
     return true;
@@ -222,8 +258,8 @@ ipcMain.on('file:writeSync', (e, data, p) => {
     return;
   }
   try {
+    writeProjectFile(target, data);
     lastKnownContent = data;
-    fs.writeFileSync(target, data, 'utf8');
     activeFilePath = target;
     startFileWatcher(target);
     e.returnValue = true;
@@ -287,7 +323,7 @@ function getDocumentsGuionLabPath() {
 }
 
 function getGoogleDrivePath() {
-  for (let code = 71; code <= 90; code++) {
+  for (let code = 67; code <= 90; code++) {
     const letter = String.fromCharCode(code) + ':\\';
     try {
       if (fs.existsSync(letter)) {
@@ -436,8 +472,8 @@ ipcMain.handle('file:saveAs', async (e, data, name, isCollab) => {
   const r = await dialog.showSaveDialog(win, { defaultPath, filters: FILT });
   if (r.canceled || !r.filePath || !isValidProjectPath(r.filePath)) return null;
   try {
+    writeProjectFile(r.filePath, data);
     lastKnownContent = data;
-    fs.writeFileSync(r.filePath, data, 'utf8');
     activeFilePath = path.resolve(r.filePath);
     startFileWatcher(activeFilePath);
     return r.filePath;
@@ -477,7 +513,7 @@ ipcMain.handle('file:createInitialProject', async (e, title, isCollab, data) => 
       counter++;
     }
 
-    fs.writeFileSync(candidate, data, 'utf8');
+    writeProjectFile(candidate, data);
     activeFilePath = path.resolve(candidate);
     lastKnownContent = data;
     startFileWatcher(activeFilePath);

@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('api', {
   renameFile: (o, n) => ipcRenderer.invoke('file:rename', o, n),
   createInitialProject: (t, c, d) => ipcRenderer.invoke('file:createInitialProject', t, c, d),
   pdf: (n, s) => ipcRenderer.invoke('pdf:export', n, s),
+  compress: json => ipcRenderer.sendSync('snapshot:compressSync', json),
+  decompress: b64 => ipcRenderer.sendSync('snapshot:decompressSync', b64),
   onMenu: cb => ipcRenderer.on('menu', (e, c) => cb(c)),
   onCloseRequested: cb => ipcRenderer.on('app:close-requested', () => cb()),
   confirmClose: opts => ipcRenderer.invoke('app:confirmClose', opts),
