@@ -118,7 +118,7 @@ const menu = [
     { label: 'Exportar guion en PDF…', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('pdf-script') },
     { label: 'Exportar dossier en PDF…', accelerator: 'CmdOrCtrl+P', click: () => send('pdf') },
     { type: 'separator' },
-    { label: 'Configuración…', accelerator: 'CmdOrCtrl+,', click: () => send('config') },
+    { label: 'Ajustes globales…', accelerator: 'CmdOrCtrl+,', click: () => send('config') },
     { type: 'separator' },
     { label: 'Salir', accelerator: 'CmdOrCtrl+Q', click: () => { if (win && !win.isDestroyed()) win.close(); } }] },
   { label: 'Edición', submenu: [

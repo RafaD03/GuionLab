@@ -355,8 +355,8 @@ function setTtl() {
     return;
   }
   if (!currentId && tab === 'config') {
-    $('#ttl').textContent = ' · Configuración';
-    document.title = 'Configuración — GuionLab';
+    $('#ttl').textContent = ' · Ajustes';
+    document.title = 'Ajustes — GuionLab';
     return;
   }
   const t = S.cover?.title || 'Proyecto sin título';
@@ -675,7 +675,7 @@ function renderHelpBody(helpTab) {
         <p style="margin:0;font-size:12px;color:var(--mu);line-height:1.6">
           Funciona exactamente igual con <b>Google Drive</b>, <b>OneDrive</b> o <b>Dropbox</b>: cada vez que cualquiera de los dos guarda (<kbd>Ctrl + S</kbd>), GuionLab detecta el cambio en el archivo compartido en menos de 1 segundo y muestra un aviso amarillo arriba:
           <i>«Cambios detectados en el archivo compartido»</i>.<br>
-          Al pulsar <b>«Recargar cambios ahora»</b>, GuionLab guarda automáticamente una copia de seguridad en tu pestaña de <b>Versiones</b> y recarga la pantalla con el texto más nuevo de tu compañero. ¡Cero riesgos de perder trabajo!
+          Al pulsar <b>«Recargar cambios ahora»</b>, GuionLab guarda automáticamente una copia de seguridad en tu pestaña de <b>Historial</b> y recarga la pantalla con el texto más nuevo de tu compañero. ¡Cero riesgos de perder trabajo!
         </p>
       </div>
     `;
@@ -720,20 +720,24 @@ function renderHelpBody(helpTab) {
     return `
       <div style="display:flex;flex-direction:column;gap:10px">
         <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
-          <b style="color:var(--ink);font-size:13px">1. 💡 Desarrollo (Portada, Sinopsis, Estructura, Notas)</b>
+          <b style="color:var(--ink);font-size:13px">1. 📁 Proyecto (Portada, Historial, Ajustes)</b>
+          <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Datos de portada, instantáneas de respaldo y ajustes del proyecto (individual o colaborativo). Los ajustes globales siguen en la cabecera.</p>
+        </div>
+        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
+          <b style="color:var(--ink);font-size:13px">2. 💡 Desarrollo (Sinopsis, Estructura, Notas)</b>
           <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Define el título, logline, sinopsis completa, la estructura dramática (Beat Sheet, 3 Actos o Harmon) y tus notas de desarrollo.</p>
         </div>
         <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
-          <b style="color:var(--ink);font-size:13px">2. 🌍 Mundo (Lógica del mundo, Personajes, Localizaciones)</b>
+          <b style="color:var(--ink);font-size:13px">3. 🌍 Mundo (Lógica del mundo, Personajes, Localizaciones)</b>
           <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Worldbuilding completo (geografía, sociedad, política, economía, magia y tecnología), fichas tridimensionales de personajes y catálogo de lugares.</p>
         </div>
         <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
-          <b style="color:var(--ink);font-size:13px">3. ✍️ Escritura (Escaleta, Tratamiento, Guion)</b>
+          <b style="color:var(--ink);font-size:13px">4. ✍️ Escritura (Escaleta, Tratamiento, Guion)</b>
           <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Secuencia cada escena en tarjetas reordenables, desarróllala en prosa y escribe el guion con formato profesional estándar.</p>
         </div>
         <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
-          <b style="color:var(--ink);font-size:13px">4. 📋 Dossier y Extras (Dossier, Versiones)</b>
-          <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Consulta el dossier de venta completo (incluyendo el mundo) y gestiona instantáneas de respaldo de tu proyecto.</p>
+          <b style="color:var(--ink);font-size:13px">5. 📤 Entrega (Dossier)</b>
+          <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Consulta el dossier de venta completo (incluyendo el mundo) y expórtalo en PDF desde el botón «Exportar».</p>
         </div>
       </div>
     `;
@@ -1130,7 +1134,7 @@ const TPL = {
 
 const TABS = [
   ['cover', 'Portada'],
-  ['syn', 'Tagline y sinopsis'],
+  ['syn', 'Sinopsis'],
   ['str', 'Estructura'],
   ['notes', 'Notas'],
   ['world', 'Mundo'],
@@ -1140,8 +1144,8 @@ const TABS = [
   ['treat', 'Tratamiento'],
   ['script', 'Guion'],
   ['dos', 'Dossier'],
-  ['vers', 'Versiones'],
-  ['config', 'Configuración']
+  ['vers', 'Historial'],
+  ['config', 'Ajustes']
 ];
 
 const WORLD_TEMPLATES = {
@@ -1265,11 +1269,13 @@ const WORLD_TEMPLATES = {
 
 const PHASES = [
   {
-    id: 'cover',
-    name: 'Portada',
-    icon: '📄',
+    id: 'project',
+    name: 'Proyecto',
+    icon: '📁',
     tabs: [
-      ['cover', 'Portada']
+      ['cover', 'Portada'],
+      ['vers', 'Historial'],
+      ['config', 'Ajustes']
     ]
   },
   {
@@ -1277,7 +1283,7 @@ const PHASES = [
     name: 'Desarrollo',
     icon: '💡',
     tabs: [
-      ['syn', 'Tagline y sinopsis'],
+      ['syn', 'Sinopsis'],
       ['str', 'Estructura'],
       ['notes', 'Notas']
     ]
@@ -1304,17 +1310,16 @@ const PHASES = [
   },
   {
     id: 'output',
-    name: 'Dossier y Extras',
-    icon: '📋',
+    name: 'Entrega',
+    icon: '📤',
     tabs: [
-      ['dos', 'Dossier'],
-      ['vers', 'Versiones']
+      ['dos', 'Dossier']
     ]
   }
 ];
 
 let phaseLastTab = {
-  cover: 'cover',
+  project: 'cover',
   dev: 'syn',
   world: 'world',
   write: 'script',
@@ -1335,7 +1340,7 @@ function renderNavBar() {
   const activePhase = getPhaseForTab(tab);
 
   const phaseBtnsHtml = PHASES.map(p => {
-    const isActive = p.id === activePhase.id && tab !== 'config';
+    const isActive = p.id === activePhase.id;
     return `
       <button class="phase-btn${isActive ? ' on' : ''}" data-a="pickphase" data-phase="${p.id}" title="${p.name}">
         <span>${p.icon}</span>
@@ -1345,7 +1350,7 @@ function renderNavBar() {
   }).join('');
 
   let subBtnsHtml = '';
-  if (activePhase.tabs.length > 1 && tab !== 'config') {
+  if (activePhase.tabs.length > 1) {
     subBtnsHtml = activePhase.tabs.map(tb => {
       const isTabActive = tb[0] === tab;
       let countBadge = '';
@@ -1377,7 +1382,7 @@ function renderNavBar() {
 const V = {
   cover: () => head('Portada', 'Los datos de tu proyecto. Aparecen en el dossier.') +
     f('cover.title', 'Título') + f('cover.author', 'Autor o autora') + f('cover.genre', 'Género y tono', '', 'Ej.: thriller psicológico, comedia negra') + f('cover.contact', 'Contacto', '', 'Correo o teléfono') + f('cover.date', 'Fecha o versión', '', 'Ej.: Borrador 1, octubre 2026'),
-  syn: () => head('Tagline y sinopsis', 'El tagline vende la película en una frase. La sinopsis cuenta la historia completa, final incluido.') + f('tag', 'Tagline', '', 'Una frase corta y con gancho') + '<span class="mu" data-c="tag"></span>' + f('syn', 'Sinopsis', 'ta', 'Protagonista, conflicto, giro y final. Entre 150 y 300 palabras.') + '<span class="mu" data-c="syn" data-u="w"></span>',
+  syn: () => head('Sinopsis', 'El tagline vende la película en una frase. La sinopsis cuenta la historia completa, final incluido.') + f('tag', 'Tagline', '', 'Una frase corta y con gancho') + '<span class="mu" data-c="tag"></span>' + f('syn', 'Sinopsis', 'ta', 'Protagonista, conflicto, giro y final. Entre 150 y 300 palabras.') + '<span class="mu" data-c="syn" data-u="w"></span>',
   str: () => {
     const bs = TPL[S.tpl][1];
     return head('Estructura', 'Elige una plantilla y coloca los giros de tu historia en cada punto.') + '<div class="row">' + Object.entries(TPL).map(([k, v]) => `<button class="btn ${k == S.tpl ? '' : 'g'}" data-a="tpl" data-v="${k}">${v[0]}</button>`).join('') + '</div>' + bs.map((b, i) => b[0] == '#' ? `<h2>${b.slice(1)}</h2>` : f('beats.' + S.tpl + '-' + i, b, 'ta')).join('');
@@ -1490,7 +1495,7 @@ const V = {
     (!S.notes.length ? '<p class="mu" style="margin-bottom:16px">Aún no hay notas. Crea tu primera nota con el botón de abajo.</p>' : '') +
     S.notes.map((n, i) => `<div class="card"><div class="row"><input data-k="notes.${i}.t" value="${esc(n.t)}" placeholder="Título de la nota" style="flex:1"><button class="btn g" data-a="deln" data-i="${i}" title="Eliminar nota">✕</button></div><textarea data-k="notes.${i}.b" placeholder="Escribe aquí tu nota, idea, referencia…" style="margin-top:8px">${esc(n.b)}</textarea></div>`).join('') +
     '<button class="btn" data-a="addn">+ Nueva nota</button>',
-  vers: () => head('Versiones', 'Guarda instantáneas completas de tu proyecto para experimentar sin miedo y poder volver atrás.') +
+  vers: () => head('Historial', 'Guarda instantáneas completas de tu proyecto para experimentar sin miedo y poder volver atrás.') +
     (S.collab ?
       `<div class="card" style="margin-bottom:14px;background:var(--ac-glow);border-left:3px solid var(--ac)">
         <b style="font-size:14px;color:var(--ink)">👥 Versiones colaborativas</b><br>
@@ -1536,7 +1541,7 @@ const V = {
       + (S.scenes.length ? '<h2>Escaleta</h2><ol>' + S.scenes.map(s => `<li><b>${esc(s.head)}</b> ${esc(s.sum)}</li>`).join('') + '</ol>' : '')
       + (S.treat ? '<h2>Tratamiento</h2>' + P(S.treat) : '');
   },
-  config: () => head('Configuración', 'Opciones generales y preferencias visuales de la aplicación.') +
+  config: () => head('Ajustes', 'Opciones generales y preferencias visuales de la aplicación.') +
     (currentId ?
       `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:18px 20px;gap:20px;margin-bottom:14px">
         <div style="flex:1">

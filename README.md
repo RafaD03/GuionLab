@@ -44,7 +44,7 @@
 
 > **Limitación de la colaboración:** la sincronización se basa en observar un único archivo `.guion` en una carpeta compartida. No hay fusión de cambios: el último en guardar sobrescribe el archivo. Está pensado para que los dos guionistas se turnen; evita editar el mismo proyecto a la vez.
 
-### 5. 📋 Dossier, Versiones y Exportación PDF
+### 5. 📤 Entrega, Historial y Exportación PDF
 * **Exportación PDF profesional**:
   * **Solo Guion Literario**: Con portada reglamentaria, numeración de páginas en esquina superior derecha y proporciones de impresión exactas A4 sin fondos oscuros.
   * **Dossier de Venta Completo**: Unifica sinopsis, mundo, personajes con fotos, localizaciones, escaleta y tratamiento para presentar a productoras o concursos.
