@@ -10,12 +10,12 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win",
-    "dist:win": "electron-builder --win",
-    "dist:mac": "electron-builder --mac",
-    "dist:linux": "electron-builder --linux tar.gz && node scripts/build-linux-packages.js",
-    "dist:linux-appimage": "electron-builder --linux AppImage",
-    "dist:all": "electron-builder --win --mac --linux",
+    "dist": "electron-builder --win --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:linux": "electron-builder --linux tar.gz --publish never && node scripts/build-linux-packages.js",
+    "dist:linux-appimage": "electron-builder --linux AppImage --publish never",
+    "dist:all": "electron-builder --win --mac --linux --publish never",
     "gen:long": "node scripts/generate-long-script.js"
   },
   "devDependencies": {
