@@ -13,7 +13,8 @@
     "dist": "electron-builder --win",
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
-    "dist:linux": "electron-builder --linux && node scripts/build-linux-packages.js",
+    "dist:linux": "electron-builder --linux tar.gz && node scripts/build-linux-packages.js",
+    "dist:linux-appimage": "electron-builder --linux AppImage",
     "dist:all": "electron-builder --win --mac --linux",
     "gen:long": "node scripts/generate-long-script.js"
   },
@@ -59,7 +60,7 @@
     "linux": {
       "target": [
         "tar.gz",
-        "zip"
+        "AppImage"
       ],
       "executableName": "guionlab",
       "artifactName": "GuionLab-${version}-Linux.${ext}",

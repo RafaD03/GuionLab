@@ -102,13 +102,18 @@ npm run dist:win
 ```
 Generará el instalador autoejecutable NSIS en: `dist/GuionLab-Setup-1.7.0.exe`.
 
-### 🐧 Linux (.deb y universal .tar.gz)
+### 🐧 Linux (.deb, .tar.gz y AppImage)
 ```bash
-npm run dist:linux
+npm run dist:linux            # tar.gz + .deb artesanal
+npm run dist:linux-appimage   # AppImage (ejecutar en Linux; genera latest-linux.yml)
 ```
 Generará:
 * Paquete para Debian/Ubuntu/Mint: `dist/GuionLab_1.7.0_amd64.deb`
-* Paquete universal portable con script de instalación: `dist/GuionLab-1.7.0-Linux.tar.gz`
+* Portable: `dist/GuionLab-1.7.0-Linux.tar.gz`
+* Universal con scripts de instalación: `dist/GuionLab-v1.7.0-Linux.tar.gz`
+* AppImage: `dist/GuionLab-1.7.0-Linux.AppImage`
+
+> **Actualizaciones en Linux:** solo el **AppImage** se actualiza automáticamente (lee `latest-linux.yml`). Quien use `.deb` o `.tar.gz` debe descargar la nueva versión desde GitHub Releases.
 
 ### 🍎 macOS (.zip / .dmg)
 En ordenadores Mac, haz doble clic en `Iniciar-GuionLab-Mac.command` o ejecuta:
@@ -116,6 +121,18 @@ En ordenadores Mac, haz doble clic en `Iniciar-GuionLab-Mac.command` o ejecuta:
 npm run dist:mac
 ```
 Generará el paquete instalador `.dmg` para macOS (compatible con Apple Silicon e Intel).
+
+---
+
+## 🚀 Publicar una versión
+
+El workflow `.github/workflows/release.yml` compila y publica el release automáticamente al empujar una etiqueta `v*`:
+
+1. Actualizar la versión en `package.json`, `package-lock.json`, `src/app.js`, `README.md`, `README-MAC.txt` y `scripts/build-linux-packages.js`.
+2. `git add -A && git commit -m "GuionLab vX.Y.Z: ..." && git push origin main`
+3. `git tag vX.Y.Z && git push origin vX.Y.Z`
+
+El workflow compila en Windows (NSIS + `latest.yml`) y en Ubuntu (AppImage + `latest-linux.yml`, además de `.deb` y `.tar.gz`), y sube todos los artefactos al release. Si se publica el instalador pero falta el fichero `latest.yml` / `latest-linux.yml`, las aplicaciones instaladas **no reciben** la actualización.
 
 ---
 
