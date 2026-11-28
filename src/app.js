@@ -1534,8 +1534,25 @@ const V = {
       + (S.tag ? `<p class="tag">«${esc(S.tag)}»</p>` : '') + (S.syn ? '<h2>Sinopsis</h2>' + P(S.syn) : '')
       + worldDossierHtml
       + (S.chars.length ? '<h2>Personajes</h2>' + S.chars.map(ch => {
-        const a = ch.a || {}, q = (k, l) => fl(ch, k) ? `<p><b>${l}</b><br>${esc(a[k])}</p>` : '', nm = id => { const o = S.chars.find(x => x.id == id); return o ? esc(o.name || 'Sin nombre') : ''; }, rs = (ch.rel || []).filter(r => nm(r.to));
-        return `<div class="card">${safePhoto(ch.photo) ? `<img class="dph" src="${safePhoto(ch.photo)}" alt="">` : ''}<h3>${esc(ch.name || 'Sin nombre')}</h3><p class="mu">${[a.role, a.age && 'Edad ' + a.age, a.gender].filter(x => x && x != 'Indefinido').map(esc).join(' · ')}</p>` + [['one', 'En una línea'], ['long', 'Descripción'], ['dream', 'Dreamcast']].map(x => q(x[0], x[1])).join('') + (a.free ? '<h4>Construcción libre y notas del personaje</h4>' + P(a.free) : '') + SECS.map(x => { const b = x[2].map(z => q(z[0], z[1])).join(''); return b ? `<h4>${x[1]}</h4>` + b : ''; }).join('') + (rs.length ? '<h4>Relaciones con otros personajes</h4>' + rs.map(r => `<p><b>${nm(r.to)}</b> · ${esc(r.kind)}${r.note ? '<br>' + esc(r.note) : ''}</p>`).join('') : '') + q('legacy', 'Notas del formato anterior') + '</div>';
+        const a = ch.a || {};
+        const q = (k, l) => fl(ch, k) ? `<p><b>${l}:</b> ${esc(a[k])}</p>` : '';
+        const nm = id => { const o = S.chars.find(x => x.id == id); return o ? esc(o.name || 'Sin nombre') : ''; };
+        const rs = (ch.rel || []).filter(r => nm(r.to));
+        const meta = [a.role, a.age && 'Edad ' + a.age, a.gender].filter(x => x && x != 'Indefinido').map(esc).join(' · ');
+        const intro = [['one', 'En una línea'], ['long', 'Descripción'], ['dream', 'Dreamcast']].map(x => q(x[0], x[1])).join('');
+        const secs = SECS.map(x => {
+          let body = x[2].map(z => q(z[0], z[1])).join('');
+          if (x[0] === 'rel' && rs.length) body += rs.map(r => `<p><b>${nm(r.to)}</b> · ${esc(r.kind)}${r.note ? '<br>' + esc(r.note) : ''}</p>`).join('');
+          if (!body.trim()) return '';
+          const full = ['fis', 'vida', 'hist'].indexOf(x[0]) !== -1;
+          return `<section class="cs-sec${full ? ' full' : ''}"><div class="cs-sec-head">${x[1]}</div><div class="cs-body">${body}</div></section>`;
+        }).join('');
+        const extra = (a.free ? `<section class="cs-sec full"><div class="cs-sec-head">Construcción libre y notas del personaje</div><div class="cs-body pre">${esc(a.free)}</div></section>` : '') + (fl(ch, 'legacy') ? `<section class="cs-sec full"><div class="cs-sec-head">Notas del formato anterior</div><div class="cs-body pre">${esc(a.legacy)}</div></section>` : '');
+        return `<div class="card char-sheet">`
+          + (safePhoto(ch.photo) ? `<img class="dph" src="${safePhoto(ch.photo)}" alt="">` : '')
+          + `<div class="cs-top"><h3 class="cs-name">${esc(ch.name || 'Sin nombre')}</h3>${meta ? `<div class="cs-meta">${meta}</div>` : ''}</div>`
+          + (intro ? `<div class="cs-intro">${intro}</div>` : '')
+          + `<div class="cs-grid">${secs}${extra}</div></div>`;
       }).join('') : '')
       + (L.length ? '<h2>Localizaciones</h2>' + L.map(l => `<p><b>${esc(l.kind + ' ' + l.name)}</b><br>${esc(l.desc)}</p>`).join('') : '')
       + (S.scenes.length ? '<h2>Escaleta</h2><ol>' + S.scenes.map(s => `<li><b>${esc(s.head)}</b> ${esc(s.sum)}</li>`).join('') + '</ol>' : '')

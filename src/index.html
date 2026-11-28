@@ -568,6 +568,21 @@ main.chars { max-width: 1240px; }
 .sec:not([open]) > summary::after { content: '▸'; }
 .jn { margin: 0 0 14px; gap: 6px; }
 .dph { float: right; width: 130px; border-radius: 3px; margin: 0 0 8px 14px; }
+
+/* Fichas de personaje en el dossier: estilo de plantilla de ficha, sin añadir contenido. */
+.char-sheet { border: 1px solid #4f8fc0 !important; background: #ffffff !important; color: #1b2733 !important; box-shadow: none !important; padding: 14px 16px !important; }
+.char-sheet .cs-top { border-bottom: 2px solid #4f8fc0; padding-bottom: 7px; margin-bottom: 10px; }
+.char-sheet .cs-name { margin: 0; font-size: 19px; color: #1b2733; }
+.char-sheet .cs-meta { color: #4a6276; font-size: 12.5px; margin-top: 2px; }
+.char-sheet .cs-intro { font-size: 13px; line-height: 1.45; margin-bottom: 10px; color: #1b2733; }
+.char-sheet .cs-intro p, .char-sheet .cs-body p { margin: 0 0 4px; }
+.char-sheet .cs-intro b, .char-sheet .cs-body b { font-weight: 700; }
+.char-sheet .cs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.char-sheet .cs-sec { border: 1px solid #4f8fc0; background: #ffffff; break-inside: avoid; }
+.char-sheet .cs-sec.full { grid-column: 1 / -1; }
+.char-sheet .cs-sec-head { background: #dcebf4; border-bottom: 1px solid #4f8fc0; padding: 6px 10px; font: 700 11.5px var(--ff); letter-spacing: .05em; text-transform: uppercase; color: #1f5f8b; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.char-sheet .cs-body { padding: 9px 11px; font-size: 13px; line-height: 1.45; color: #1b2733; }
+.char-sheet .cs-body.pre { white-space: pre-wrap; }
 .top-brand { display: inline-flex; align-items: center; min-width: 0; }
 #btn-back { display: none; padding: 4px 11px; font-size: 12.5px; align-items: center; margin-right: 12px; border-radius: 3px; }
 
@@ -1219,6 +1234,18 @@ body.printing-script .script-page-sheet {
   }
   body.printing-dossier .mu, body:not(.printing-script) .mu {
     color: #475569 !important;
+  }
+  body.printing-dossier .card.char-sheet, body:not(.printing-script) .card.char-sheet {
+    border: 1px solid #4f8fc0 !important;
+    background: #ffffff !important;
+  }
+  body.printing-dossier .char-sheet .cs-sec, body:not(.printing-script) .char-sheet .cs-sec {
+    border: 1px solid #4f8fc0 !important;
+    break-inside: avoid !important;
+  }
+  body.printing-dossier .char-sheet .cs-sec-head, body:not(.printing-script) .char-sheet .cs-sec-head {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }
 </style>
