@@ -188,6 +188,8 @@ function checkExternalChange(targetPath) {
   } catch (e) {}
 }
 
+ipcMain.handle('app:version', () => app.getVersion());
+
 ipcMain.handle('app:fileToOpen', () => {
   const p = fileToOpenOnStartup;
   fileToOpenOnStartup = null;

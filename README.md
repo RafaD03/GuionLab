@@ -131,7 +131,7 @@ Generará el paquete instalador `.dmg` para macOS (compatible con Apple Silicon 
 
 El workflow `.github/workflows/release.yml` compila y publica el release automáticamente al empujar una etiqueta `v*`:
 
-1. Actualizar la versión en `package.json`, `package-lock.json`, `src/app.js`, `README.md`, `README-MAC.txt` y `scripts/build-linux-packages.js`.
+1. Actualizar la versión en `package.json`, `package-lock.json`, `src/app.js`, `README.md`, `README-MAC.txt` y `scripts/build-linux-packages.js`, y añadir las notas de la versión nueva en `RELEASE_NOTES` (`src/app.js`) para que aparezcan la primera vez que se abra tras actualizar.
 2. `git add -A && git commit -m "GuionLab vX.Y.Z: ..." && git push origin main`
 3. `git tag vX.Y.Z && git push origin vX.Y.Z`
 

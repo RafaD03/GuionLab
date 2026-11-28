@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('api', {
   readPath: p => ipcRenderer.invoke('file:readPath', p),
   showInFolder: p => ipcRenderer.invoke('file:showInFolder', p),
   getFileToOpen: () => ipcRenderer.invoke('app:fileToOpen'),
+  version: () => ipcRenderer.invoke('app:version'),
   write: (d, p) => ipcRenderer.invoke('file:write', d, p),
   writeSync: (d, p) => ipcRenderer.sendSync('file:writeSync', d, p),
   saveAs: (d, n, c) => ipcRenderer.invoke('file:saveAs', d, n, c),

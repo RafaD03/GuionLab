@@ -9,6 +9,7 @@ if (!window.api) window.api = {
   readPath: async () => null,
   showInFolder: async () => null,
   getFileToOpen: async () => null,
+  version: async () => null,
   write: async () => true,
   writeSync: () => true,
   saveAs: async () => null,
@@ -33,6 +34,26 @@ const KEY = 'guion-studio-v1';
 const KEY_RECENTS = 'guion-studio-recents';
 const KEY_PROJ = 'guion-proj-';
 const KEY_CONFIG = 'guion-studio-config';
+const KEY_LAST_VERSION = 'guionlab-last-version';
+
+// Notas que se muestran la primera vez que se abre una versión nueva.
+// Añade aquí un bloque cada vez que subas la versión.
+const RELEASE_NOTES = {
+  '1.7.1': [
+    'Navegación reorganizada en cinco fases: Proyecto, Desarrollo, Mundo, Escritura y Entrega.',
+    'Las biografías del dossier y del PDF ahora tienen aspecto de ficha de personaje.',
+    'Autocompletado de localizaciones y personajes mientras escribes el guion.',
+    'Búsqueda global con Ctrl + F en todo el proyecto.',
+    'Corregido el fondo oscuro en la exportación PDF.',
+    'Preparada la actualización automática también para Linux mediante AppImage.'
+  ],
+  '1.7.0': [
+    'Bordes rectos en toda la interfaz.',
+    'Paginación bajo demanda: solo se dibujan las páginas visibles, ideal para guiones largos.',
+    'Historial de versiones comprimido, con aviso si una hoja se desborda.',
+    'Escritura atómica de archivos y varias correcciones de estabilidad.'
+  ]
+};
 
 let CFG = { scriptFocusBox: false, theme: 'auto' };
 try {
@@ -1617,7 +1638,10 @@ const V = {
           <span id="cfg-update-status" style="display:block;margin-top:4px;color:var(--ac);font-weight:600"></span>
         </span>
       </div>
-      <button class="btn g sm" data-a="checkupdatebtn" style="flex:none;padding:8px 14px;font-weight:600">🔍 Buscar actualizaciones</button>
+      <div style="display:flex;flex-direction:column;gap:6px;flex:none">
+        <button class="btn g sm" data-a="checkupdatebtn" style="padding:8px 14px;font-weight:600">🔍 Buscar actualizaciones</button>
+        <button class="btn g sm" data-a="whatsnew" style="padding:6px 14px">📋 Ver novedades</button>
+      </div>
     </div>`
 };
 
@@ -2516,9 +2540,70 @@ function renderSearchResults() {
   box.innerHTML = searchResults.map((r, i) => `<button class="btn g sres" data-a="searchresult" data-i="${i}"><b>${esc(r.section)}</b> · ${esc(r.label)}<span>${searchSnippet(r.text, q)}</span></button>`).join('');
 }
 
+function versionCompare(a, b) {
+  const x = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
+  const y = String(b || '0').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((x[i] || 0) > (y[i] || 0)) return 1;
+    if ((x[i] || 0) < (y[i] || 0)) return -1;
+  }
+  return 0;
+}
+
+function showWhatsNew(current, versions) {
+  const modal = $('#modal-container');
+  if (!modal) return;
+  const html = versions && versions.length ? versions.map(v => {
+    const notes = RELEASE_NOTES[v] || ['Cambios varios y correcciones.'];
+    return `<h3 style="font-size:15px;margin:16px 0 4px;color:var(--ac)">Versión ${esc(v)}</h3><ul style="margin:0;padding-left:20px;color:var(--ink);font-size:13.5px;line-height:1.6">${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+  }).join('') : `<ul style="margin:0;padding-left:20px"><li>Actualizado a la versión ${esc(current)}. Consulta los cambios en GitHub Releases.</li></ul>`;
+
+  modal.innerHTML = `
+    <div class="modal-card wide">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+        <div>
+          <h2 style="margin:0;font-size:20px">🎉 Novedades de GuionLab</h2>
+          <p class="sub" style="margin:2px 0 0">Ahora tienes la versión <b>${esc(current)}</b>. Esto es lo que ha cambiado.</p>
+        </div>
+        <button class="btn g sm" data-a="cancelmodal" style="padding:5px 9px">✕</button>
+      </div>
+      <div style="margin-top:6px">${html}</div>
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:20px">
+        <button class="btn g" data-a="openreleasepage">Ver en GitHub ↗</button>
+        <button class="btn" data-a="cancelmodal">Entendido</button>
+      </div>
+    </div>`;
+  modal.style.display = 'flex';
+}
+
+async function checkWhatsNew() {
+  try {
+    if (!api.version) return;
+    const current = await api.version();
+    if (!current || current === '0.0.0') return;
+    let last = null;
+    try { last = localStorage.getItem(KEY_LAST_VERSION); } catch (e) {}
+    try { localStorage.setItem(KEY_LAST_VERSION, current); } catch (e) {}
+    if (!last || last === current) return;
+    const versions = Object.keys(RELEASE_NOTES)
+      .filter(v => versionCompare(v, last) > 0 && versionCompare(v, current) <= 0)
+      .sort((a, b) => -versionCompare(a, b));
+    showWhatsNew(current, versions);
+  } catch (e) {}
+}
+
 const A = {
   gohome() { goHome(); return false; },
   globalsearch() { showGlobalSearch(); return false; },
+  openreleasepage() {
+    if (api.openExternal) api.openExternal('https://github.com/RafaD03/GuionLab/releases/latest');
+    return false;
+  },
+  whatsnew() {
+    const keys = Object.keys(RELEASE_NOTES).sort((a, b) => -versionCompare(a, b));
+    showWhatsNew('actual', keys);
+    return false;
+  },
   searchresult(i) {
     const r = searchResults[i];
     if (!r) return false;
@@ -3526,3 +3611,4 @@ if (window.api && api.getFileToOpen) {
 }
 
 booted = true;
+setTimeout(checkWhatsNew, 500);
