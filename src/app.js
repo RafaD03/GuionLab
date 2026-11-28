@@ -1046,11 +1046,37 @@ async function fSave() {
   return filePath;
 }
 
+// Fuerza un lienzo blanco durante la exportación, incluso si el motor de PDF
+// aplicara estilos de pantalla en vez de @media print.
+function beginPrintStyles() {
+  const root = document.documentElement;
+  const saved = {
+    theme: root.getAttribute('data-theme'),
+    html: root.getAttribute('style') || '',
+    body: document.body.getAttribute('style') || ''
+  };
+  root.setAttribute('data-theme', 'light');
+  root.style.background = '#ffffff';
+  root.style.color = '#000000';
+  document.body.style.background = '#ffffff';
+  document.body.style.color = '#000000';
+  return saved;
+}
+
+function endPrintStyles(saved) {
+  const root = document.documentElement;
+  if (saved.html) root.setAttribute('style', saved.html);
+  else root.removeAttribute('style');
+  if (saved.body) document.body.setAttribute('style', saved.body);
+  else document.body.removeAttribute('style');
+  if (saved.theme) root.setAttribute('data-theme', saved.theme);
+  else root.removeAttribute('data-theme');
+}
+
 async function fPdf() {
   const t = tab;
   tab = 'dos';
-  const prevTheme = document.documentElement.getAttribute('data-theme');
-  document.documentElement.setAttribute('data-theme', 'light');
+  const savedPrint = beginPrintStyles();
   document.body.classList.add('printing-dossier');
   render();
   let p = null;
@@ -1059,8 +1085,7 @@ async function fPdf() {
     p = await api.pdf(S.cover?.title || 'Proyecto', 'dossier');
   } finally {
     document.body.classList.remove('printing-dossier');
-    if (prevTheme) document.documentElement.setAttribute('data-theme', prevTheme);
-    else document.documentElement.removeAttribute('data-theme');
+    endPrintStyles(savedPrint);
     tab = t;
     render();
   }
@@ -2179,8 +2204,7 @@ async function fPdfScript() {
 
   const oldContent = M.innerHTML;
   const oldClass = M.className;
-  const prevTheme = document.documentElement.getAttribute('data-theme');
-  document.documentElement.setAttribute('data-theme', 'light');
+  const savedPrint = beginPrintStyles();
   document.body.classList.add('printing-script');
   M.innerHTML = `<div class="script-print-container" style="font-family:'Courier Prime',Courier,monospace;font-size:12pt;line-height:1.25;font-weight:normal;color:#000;background:#ffffff;width:210mm;margin:0 auto">${titlePageHtml}${scriptPagesHtml}</div>`;
 
@@ -2191,8 +2215,7 @@ async function fPdfScript() {
     p = await api.pdf(title, 'guion');
   } finally {
     document.body.classList.remove('printing-script');
-    if (prevTheme) document.documentElement.setAttribute('data-theme', prevTheme);
-    else document.documentElement.removeAttribute('data-theme');
+    endPrintStyles(savedPrint);
     M.className = oldClass;
     M.innerHTML = oldContent;
   }

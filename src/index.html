@@ -1098,6 +1098,24 @@ kbd {
   size: A4 portrait;
   margin: 0;
 }
+/* Exportación: papel blanco también si el motor de PDF aplica estilos de pantalla.
+   Sin estas reglas, el tema oscuro y las sombras dejan un halo oscuro tras la hoja. */
+body.printing-script, body.printing-dossier {
+  background: #ffffff !important;
+  color: #000000 !important;
+}
+body.printing-script #main, body.printing-dossier #main {
+  background: #ffffff !important;
+}
+body.printing-script .script-print-container,
+body.printing-script .script-title-page,
+body.printing-script .script-page-sheet {
+  background: #ffffff !important;
+  color: #000000 !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  outline: 0 !important;
+}
 @media print {
   html, body {
     background: #ffffff !important;
