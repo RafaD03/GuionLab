@@ -34,6 +34,8 @@
   * Tipado ágil por bloques: **Encabezado de Escena**, **Acción**, **Personaje**, **Diálogo**, **Acotación (Parenthetical)** y **Transición**.
   * Navegación por teclado ultra rápida: ciclo con <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd>, creación automática de diálogo con <kbd>Enter</kbd> tras personaje, y atajos numéricos <kbd>Ctrl + 1</kbd> a <kbd>6</kbd>.
   * **Panel lateral de referencia**: Consulta en vivo a tus personajes, localizaciones o escaleta en pantalla dividida mientras escribes el guion.
+  * **Autocompletado**: al escribir encabezados se sugieren las localizaciones del catálogo y, al escribir personajes, las fichas del proyecto.
+  * **Búsqueda global** (<kbd>Ctrl + F</kbd>): busca en todo el proyecto y salta directamente al apartado o bloque encontrado.
   * **Modo concentración a pantalla completa** (<kbd>F11</kbd>): Entorno limpio estilo máquina de escribir para escribir sin distracciones.
   * **Paginación bajo demanda**: solo se dibujan las páginas visibles, por lo que un guion de cientos de páginas no ralentiza la escritura. Si una hoja desborda, se marca en rojo y se avisa en la barra de herramientas.
 
@@ -61,6 +63,7 @@
 | <kbd>Ctrl + N</kbd> | Nuevo proyecto (individual o colaborativo) |
 | <kbd>Ctrl + O</kbd> | Abrir archivo `.guion` o `.json` |
 | <kbd>Ctrl + Shift + H</kbd> | Ir a la pantalla de «Mis proyectos» |
+| <kbd>Ctrl + F</kbd> | Buscar en todo el proyecto |
 | <kbd>Ctrl + Shift + P</kbd> | Exportar Guion Literario en PDF |
 | <kbd>Ctrl + P</kbd> | Exportar Dossier de Venta en PDF |
 | <kbd>F11</kbd> | Alternar modo pantalla completa en el guion |

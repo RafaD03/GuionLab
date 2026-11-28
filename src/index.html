@@ -882,6 +882,23 @@ main.script.no-split { max-width: 900px; }
 .script-page-sheet.page-overflow { outline: 2px solid #e0564a; outline-offset: -2px; }
 .script-overflow-warning { color: #e0564a; font-size: 12px; font-weight: 700; white-space: nowrap; }
 
+/* Autocompletado de encabezados y personajes mientras se escribe */
+#script-suggest {
+  position: fixed; z-index: 60; display: none; min-width: 220px; max-width: 380px;
+  padding: 4px; background: var(--sf); border: 1px solid var(--ln);
+  border-radius: 3px; box-shadow: 0 10px 30px rgba(0,0,0,.28);
+}
+#script-suggest .ss-item { padding: 6px 9px; font: 600 12.5px var(--ff-mono); cursor: pointer; border-radius: 2px; color: var(--ink); }
+#script-suggest .ss-item.active { background: var(--ac); color: var(--ai); }
+#script-suggest .ss-hint { padding: 4px 9px 6px; font: 11px var(--ff); color: var(--mu); }
+
+/* Resultados de la búsqueda global */
+#gresults { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; margin-top: 12px; }
+.sres { display: block; width: 100%; text-align: left; white-space: normal; padding: 9px 11px !important; }
+.sres b { color: var(--ac); }
+.sres span { display: block; font-weight: 400; color: var(--mu); font-size: 12px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#gresults mark { background: var(--ac-glow); color: var(--ink); padding: 0 2px; border-radius: 2px; }
+
 .sb-block { position: relative; margin-bottom: 2px; }
 .sb-block textarea {
   width: 100%;
@@ -1252,7 +1269,7 @@ body.printing-script .script-page-sheet {
 </head>
 <body>
 <div id="fs-bar" class="fs-exit-bar"><span id="fs-stats" class="mu" style="font-size:13px"></span><button class="btn sm" data-a="togglescriptfs">✕ Salir de pantalla completa (Esc)</button></div>
-<header><div class="top"><span class="top-brand"><button id="btn-back" class="btn g sm" data-a="gohome" title="Volver a la lista de proyectos">← Mis proyectos</button><span class="brand">🎬 GuionLab <span class="brand-badge">STUDIO</span></span><span id="ttl"></span></span><div style="display:flex;align-items:center;gap:10px"><span id="st"></span><button id="btn-top-help" class="btn g sm" data-a="openhelp" title="Ayuda y Guía colaborativa">❓ Ayuda</button><button id="btn-top-cfg" class="btn g sm" data-a="openconfig" title="Ajustes globales de la aplicación">⚙ Ajustes globales</button></div></div><nav id="nav"></nav></header>
+<header><div class="top"><span class="top-brand"><button id="btn-back" class="btn g sm" data-a="gohome" title="Volver a la lista de proyectos">← Mis proyectos</button><span class="brand">🎬 GuionLab <span class="brand-badge">STUDIO</span></span><span id="ttl"></span></span><div style="display:flex;align-items:center;gap:10px"><span id="st"></span><button id="btn-top-search" class="btn g sm" data-a="globalsearch" title="Buscar en todo el proyecto (Ctrl + F)">🔍 Buscar</button><button id="btn-top-help" class="btn g sm" data-a="openhelp" title="Ayuda y Guía colaborativa">❓ Ayuda</button><button id="btn-top-cfg" class="btn g sm" data-a="openconfig" title="Ajustes globales de la aplicación">⚙ Ajustes globales</button></div></div><nav id="nav"></nav></header>
 <div id="collab-banner" class="collab-banner" style="display:none">
   <div class="collab-content">
     <span class="collab-icon">👥</span>
@@ -1281,6 +1298,7 @@ body.printing-script .script-page-sheet {
 </div>
 <main id="main"></main>
 <div id="modal-container" class="modal-backdrop" style="display:none"></div>
+<div id="script-suggest"></div>
 <script src="app.js"></script>
 </body>
 </html>

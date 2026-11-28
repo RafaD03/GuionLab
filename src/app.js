@@ -279,6 +279,8 @@ let blockPageMap = [];
 let renderedStart = 0;
 let renderedEnd = -1;
 let scrollRaf = null;
+let suggest = null;
+let searchResults = [];
 const PAGE_STEP = 1056 + 36; // altura de hoja + gap del contenedor
 
 let storageFull = false;
@@ -690,6 +692,7 @@ function renderHelpBody(helpTab) {
             <tr><td><kbd>Ctrl + N</kbd></td><td>Nuevo proyecto</td></tr>
             <tr><td><kbd>Ctrl + O</kbd></td><td>Abrir archivo .guion</td></tr>
             <tr><td><kbd>Ctrl + Shift + H</kbd></td><td>Mis proyectos</td></tr>
+            <tr><td><kbd>Ctrl + F</kbd></td><td>Buscar en todo el proyecto</td></tr>
             <tr><td><kbd>F1</kbd></td><td>Abrir esta ayuda</td></tr>
           </table>
         </div>
@@ -1915,6 +1918,7 @@ function renderScriptWindow(targetBlockIndex, cursorOffset = 0, doFocus = true) 
 }
 
 function refreshScriptPages(targetBlockIndex, cursorOffset = 0) {
+  hideSuggest();
   renderScriptWindow(targetBlockIndex, cursorOffset);
 }
 
@@ -1923,6 +1927,7 @@ function onScriptScroll() {
   if (scrollRaf) return;
   scrollRaf = raf(() => {
     scrollRaf = null;
+    hideSuggest();
     if (inLauncher || tab !== 'script' || !currentId) return;
     const wrap = M.querySelector('.script-pages-wrap');
     if (!wrap) return;
@@ -2138,6 +2143,57 @@ function focusScriptBlock(idx, pos) {
   }, 10);
 }
 
+function hideSuggest() {
+  suggest = null;
+  const el = $('#script-suggest');
+  if (el) { el.style.display = 'none'; el.innerHTML = ''; }
+}
+
+function paintSuggest(anchor) {
+  const el = $('#script-suggest');
+  if (!el || !suggest || !anchor) return;
+  el.innerHTML = suggest.items.map((x, i) => `<div class="ss-item${i === suggest.active ? ' active' : ''}" data-i="${i}">${esc(x)}</div>`).join('') + '<div class="ss-hint">↑↓ elegir · Enter/Tab aplicar · Esc cerrar</div>';
+  const r = anchor.getBoundingClientRect();
+  el.style.display = 'block';
+  el.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 392)) + 'px';
+  el.style.top = Math.min(r.bottom + 4, window.innerHeight - 170) + 'px';
+}
+
+function maybeSuggest(t, idx) {
+  const b = S.script[idx];
+  if (!b || !t) return hideSuggest();
+  let items = [];
+  if (b.type === 'scene') items = (S.locs || []).filter(l => l.name).map(l => (l.kind + ' ' + l.name).toUpperCase());
+  else if (b.type === 'character') items = (S.chars || []).map(c => (c.name || '').trim().toUpperCase()).filter(Boolean);
+  if (!items.length) return hideSuggest();
+  const q = (t.value || '').trim().toUpperCase();
+  items = items.filter(x => !q || x.includes(q)).filter(x => x !== q);
+  if (!items.length) return hideSuggest();
+  suggest = { idx, items: items.slice(0, 8), active: 0 };
+  paintSuggest(t);
+}
+
+function acceptSuggestion(idx, value) {
+  if (typeof value !== 'string') return;
+  S.script[idx].text = value;
+  hideSuggest();
+  save();
+  refreshScriptPages(idx, value.length);
+}
+
+function initSuggest() {
+  const el = $('#script-suggest');
+  if (!el) return;
+  el.addEventListener('mousedown', e => { if (e.target.classList.contains('ss-item')) e.preventDefault(); });
+  el.addEventListener('click', e => {
+    const item = e.target.closest('.ss-item');
+    if (!item || !suggest) return;
+    acceptSuggestion(suggest.idx, suggest.items[+item.dataset.i]);
+  });
+}
+
+initSuggest();
+
 function toggleScriptFs() {
   isScriptFs = !isScriptFs;
   document.body.classList.toggle('is-script-fullscreen', isScriptFs);
@@ -2261,6 +2317,7 @@ function cnt() {
 }
 
 function render() {
+  hideSuggest();
   const btnHome = $('#btn-back');
   const nav = $('#nav');
   const cfgBtn = $('#btn-top-cfg');
@@ -2383,8 +2440,98 @@ function deleteCharIndex(idx) {
   }
 }
 
+function collectSearch(q) {
+  const ql = q.toLowerCase(), out = [];
+  const add = (section, tab, label, text, idx, charIdx) => {
+    if (out.length >= 120) return;
+    const s = String(text == null ? '' : text);
+    if (s.toLowerCase().includes(ql)) out.push({ section, tab, label, text: s, idx, charIdx });
+  };
+  const cv = S.cover || {};
+  [['Título', 'title'], ['Autor', 'author'], ['Género', 'genre'], ['Contacto', 'contact'], ['Fecha', 'date']].forEach(x => add('Portada', 'cover', x[0], cv[x[1]]));
+  add('Sinopsis', 'syn', 'Tagline', S.tag);
+  add('Sinopsis', 'syn', 'Sinopsis', S.syn);
+  Object.entries(S.beats || {}).forEach(([k, v]) => add('Estructura', 'str', k, v));
+  Object.entries(S.world || {}).forEach(([k, v]) => add('Mundo', 'world', k, v));
+  (S.chars || []).forEach((c, ci) => {
+    const nm = c.name || 'Sin nombre';
+    add('Personajes', 'chars', nm, nm, ci, ci);
+    Object.entries(c.a || {}).forEach(([k, v]) => add('Personajes', 'chars', nm + ' · ' + k, v, ci, ci));
+    (c.rel || []).forEach(r => add('Personajes', 'chars', nm + ' · relación', (r.kind || '') + ' ' + (r.note || ''), ci, ci));
+  });
+  (S.locs || []).forEach(l => {
+    add('Localizaciones', 'locs', l.name, l.name);
+    add('Localizaciones', 'locs', l.name + ' · descripción', l.desc);
+    add('Localizaciones', 'locs', l.name + ' · notas', l.note);
+  });
+  (S.scenes || []).forEach((s, si) => add('Escaleta', 'board', 'Escena ' + (si + 1), (s.head || '') + ' ' + (s.sum || '')));
+  add('Tratamiento', 'treat', 'Tratamiento', S.treat);
+  (S.script || []).forEach((b, bi) => add('Guion', 'script', b.type + ' ' + (bi + 1), b.text, bi));
+  (S.notes || []).forEach((n, ni) => add('Notas', 'notes', n.t || 'Nota ' + (ni + 1), (n.t || '') + ' ' + (n.b || '')));
+  return out;
+}
+
+function searchSnippet(text, q) {
+  const raw = String(text || '').replace(/\s+/g, ' ').trim();
+  const at = raw.toLowerCase().indexOf(q.toLowerCase());
+  if (at < 0) return esc(raw.slice(0, 90));
+  const start = Math.max(0, at - 30);
+  const end = Math.min(raw.length, at + q.length + 60);
+  return esc(raw.slice(start, at)) + '<mark>' + esc(raw.slice(at, at + q.length)) + '</mark>' + esc(raw.slice(at + q.length, end)) + (end < raw.length ? '…' : '');
+}
+
+function showGlobalSearch() {
+  const modal = $('#modal-container');
+  if (!modal) return;
+  modal.innerHTML = `
+    <div class="modal-card wide">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px">
+        <h2 style="margin:0;font-size:19px">🔍 Buscar en el proyecto</h2>
+        <button class="btn g sm" data-a="cancelmodal" style="padding:5px 9px">✕</button>
+      </div>
+      <input id="gsearch" placeholder="Buscar en personajes, mundo, escaleta, guion…" autocomplete="off">
+      <div id="gresults"></div>
+      <p class="mu" style="font-size:12px;margin:10px 0 0">Ctrl + F para volver a abrir · Esc para cerrar</p>
+    </div>`;
+  modal.style.display = 'flex';
+  const inp = $('#gsearch');
+  if (inp) { inp.focus(); inp.select(); }
+  renderSearchResults();
+}
+
+function renderSearchResults() {
+  const inp = $('#gsearch'), box = $('#gresults');
+  if (!inp || !box) return;
+  const q = inp.value.trim();
+  searchResults = [];
+  if (q.length < 2) {
+    box.innerHTML = '<p class="mu">Escribe al menos 2 caracteres…</p>';
+    return;
+  }
+  searchResults = collectSearch(q);
+  if (!searchResults.length) {
+    box.innerHTML = '<p class="mu">Sin resultados para «' + esc(q) + '».</p>';
+    return;
+  }
+  box.innerHTML = searchResults.map((r, i) => `<button class="btn g sres" data-a="searchresult" data-i="${i}"><b>${esc(r.section)}</b> · ${esc(r.label)}<span>${searchSnippet(r.text, q)}</span></button>`).join('');
+}
+
 const A = {
   gohome() { goHome(); return false; },
+  globalsearch() { showGlobalSearch(); return false; },
+  searchresult(i) {
+    const r = searchResults[i];
+    if (!r) return false;
+    const modal = $('#modal-container');
+    if (modal) modal.style.display = 'none';
+    tab = r.tab;
+    const p = getPhaseForTab(tab);
+    if (p) phaseLastTab[p.id] = tab;
+    if (r.tab === 'chars' && r.charIdx != null) cur = r.charIdx;
+    render();
+    if (r.tab === 'script' && r.idx != null) focusScriptBlock(r.idx, 0);
+    return false;
+  },
   newproj() { showNewProjectModal(); return false; },
   cancelmodal() {
     const modal = $('#modal-container');
@@ -3008,6 +3155,7 @@ M.addEventListener('input', e => {
       }
       clearTimeout(overflowTimer);
       overflowTimer = setTimeout(flagOverflowingPages, 300);
+      maybeSuggest(t, idx);
     }
     return;
   }
@@ -3026,6 +3174,7 @@ M.addEventListener('focusout', e => {
     handleTitleRename(t.value);
   }
   if (t.dataset && t.dataset.si != null) {
+    hideSuggest();
     const idx = +t.dataset.si;
     const b = S.script[idx];
     if (b) {
@@ -3052,6 +3201,26 @@ M.addEventListener('keydown', e => {
   const i = +t.dataset.si;
   const block = S.script[i];
   if (!block) return;
+
+  if (suggest && suggest.idx === i) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); e.stopPropagation();
+      const dir = e.key === 'ArrowDown' ? 1 : -1;
+      suggest.active = (suggest.active + dir + suggest.items.length) % suggest.items.length;
+      paintSuggest(t);
+      return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault(); e.stopPropagation();
+      acceptSuggestion(i, suggest.items[suggest.active]);
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      hideSuggest();
+      return;
+    }
+  }
 
   if (e.ctrlKey && !e.shiftKey && !e.altKey) {
     const num = parseInt(e.key, 10);
@@ -3287,6 +3456,14 @@ M.addEventListener('change', e => {
 });
 
 document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    if (inLauncher) return;
+    const inp = $('#gsearch');
+    if (inp) { inp.focus(); inp.select(); }
+    else showGlobalSearch();
+    return;
+  }
   if (e.key === 'Escape') {
     const modal = $('#modal-container');
     if (modal && modal.style.display !== 'none') {
@@ -3306,6 +3483,9 @@ const modalContainer = $('#modal-container');
 if (modalContainer) {
   modalContainer.addEventListener('click', e => {
     if (e.target === modalContainer) modalContainer.style.display = 'none';
+  });
+  modalContainer.addEventListener('input', e => {
+    if (e.target && e.target.id === 'gsearch') renderSearchResults();
   });
 }
 
