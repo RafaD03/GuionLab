@@ -1634,7 +1634,7 @@ const V = {
       <div style="flex:1">
         <b style="font-size:16px;display:block;margin-bottom:4px">Actualizaciones automáticas</b>
         <span class="mu" style="font-size:14px;line-height:1.4;display:block">
-          Versión instalada: <b>v1.7.0</b> · Conectado con GitHub Releases.
+          Versión instalada: <b>v1.7.1</b> · Conectado con GitHub Releases.
           <span id="cfg-update-status" style="display:block;margin-top:4px;color:var(--ac);font-weight:600"></span>
         </span>
       </div>
@@ -1724,7 +1724,7 @@ function renderLauncher() {
 
     <div class="launcher-footer">
       <span class="lf-left">Developed by Rafa Dobón</span>
-      <span class="lf-right">v1.7.0</span>
+      <span class="lf-right">v1.7.1</span>
     </div>
   </div>`;
 }

@@ -103,7 +103,7 @@ npm start
 ```bash
 npm run dist:win
 ```
-Generará el instalador autoejecutable NSIS en: `dist/GuionLab-Setup-1.7.0.exe`.
+Generará el instalador autoejecutable NSIS en: `dist/GuionLab-Setup-1.7.1.exe`.
 
 ### 🐧 Linux (.deb, .tar.gz y AppImage)
 ```bash
@@ -111,10 +111,10 @@ npm run dist:linux            # tar.gz + .deb artesanal
 npm run dist:linux-appimage   # AppImage (ejecutar en Linux; genera latest-linux.yml)
 ```
 Generará:
-* Paquete para Debian/Ubuntu/Mint: `dist/GuionLab_1.7.0_amd64.deb`
-* Portable: `dist/GuionLab-1.7.0-Linux.tar.gz`
-* Universal con scripts de instalación: `dist/GuionLab-v1.7.0-Linux.tar.gz`
-* AppImage: `dist/GuionLab-1.7.0-Linux.AppImage`
+* Paquete para Debian/Ubuntu/Mint: `dist/GuionLab_1.7.1_amd64.deb`
+* Portable: `dist/GuionLab-1.7.1-Linux.tar.gz`
+* Universal con scripts de instalación: `dist/GuionLab-v1.7.1-Linux.tar.gz`
+* AppImage: `dist/GuionLab-1.7.1-Linux.AppImage`
 
 > **Actualizaciones en Linux:** solo el **AppImage** se actualiza automáticamente (lee `latest-linux.yml`). Quien use `.deb` o `.tar.gz` debe descargar la nueva versión desde GitHub Releases.
 
