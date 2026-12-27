@@ -1,11 +1,13 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   open: () => ipcRenderer.invoke('file:open'),
-  readPath: p => ipcRenderer.invoke('file:readPath', p),
+  readPath: (p, opts) => ipcRenderer.invoke('file:readPath', p, opts),
   showInFolder: p => ipcRenderer.invoke('file:showInFolder', p),
   getFileToOpen: () => ipcRenderer.invoke('app:fileToOpen'),
   version: () => ipcRenderer.invoke('app:version'),
-  write: (d, p) => ipcRenderer.invoke('file:write', d, p),
+  setFullScreen: flag => ipcRenderer.invoke('app:setFullScreen', flag),
+  unwatch: () => ipcRenderer.invoke('file:unwatch'),
+  write: (d, p, opts) => ipcRenderer.invoke('file:write', d, p, opts),
   writeSync: (d, p) => ipcRenderer.sendSync('file:writeSync', d, p),
   saveAs: (d, n, c) => ipcRenderer.invoke('file:saveAs', d, n, c),
   deleteFile: p => ipcRenderer.invoke('file:delete', p),
@@ -15,6 +17,7 @@ contextBridge.exposeInMainWorld('api', {
   compress: json => ipcRenderer.sendSync('snapshot:compressSync', json),
   decompress: b64 => ipcRenderer.sendSync('snapshot:decompressSync', b64),
   onMenu: cb => ipcRenderer.on('menu', (e, c) => cb(c)),
+  onOpenExternalFile: cb => ipcRenderer.on('file:open-external', (e, d) => cb(d)),
   onCloseRequested: cb => ipcRenderer.on('app:close-requested', () => cb()),
   confirmClose: opts => ipcRenderer.invoke('app:confirmClose', opts),
   forceClose: () => ipcRenderer.send('app:forceClose'),

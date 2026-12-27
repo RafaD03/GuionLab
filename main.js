@@ -4,11 +4,24 @@ const fs = require('fs'), path = require('path'), zlib = require('zlib');
 let win;
 let forceQuit = false;
 let fileToOpenOnStartup = null;
-if (process.argv.length >= 2) {
-  const arg = process.argv[process.argv.length - 1];
-  if (arg && (arg.endsWith('.guion') || arg.endsWith('.json')) && fs.existsSync(arg)) {
-    fileToOpenOnStartup = arg;
+
+function extractProjectArg(argv) {
+  if (!Array.isArray(argv)) return null;
+  for (let i = argv.length - 1; i >= 1; i--) {
+    const arg = argv[i];
+    if (!arg || arg.startsWith('-')) continue;
+    if ((arg.toLowerCase().endsWith('.guion') || arg.toLowerCase().endsWith('.json')) && fs.existsSync(arg)) {
+      return arg;
+    }
   }
+  return null;
+}
+
+fileToOpenOnStartup = extractProjectArg(process.argv);
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
 }
 const FILT = [{ name: 'Proyecto de GuionLab', extensions: ['guion', 'json'] }];
 const send = c => win && win.webContents.send('menu', c);
@@ -50,7 +63,7 @@ ipcMain.on('snapshot:compressSync', (e, json) => {
 
 ipcMain.on('snapshot:decompressSync', (e, b64) => {
   try {
-    e.returnValue = zlib.inflateSync(Buffer.from(b64, 'base64')).toString('utf8');
+    e.returnValue = zlib.inflateSync(Buffer.from(b64, 'base64'), { maxOutputLength: 20 * 1024 * 1024 }).toString('utf8');
   } catch (err) {
     e.returnValue = null;
   }
@@ -127,7 +140,8 @@ const menu = [
     { role: 'selectAll', label: 'Seleccionar todo' }] },
   { label: 'Ver', submenu: [
     { role: 'resetZoom', label: 'Tamaño normal' }, { role: 'zoomIn', label: 'Acercar' }, { role: 'zoomOut', label: 'Alejar' },
-    { type: 'separator' }, { role: 'togglefullscreen', label: 'Pantalla completa' }] },
+    { type: 'separator' }, { label: 'Pantalla completa', accelerator: process.platform === 'darwin' ? 'Ctrl+Cmd+F' : 'F11', click: () => send('fullscreen') },
+    ...(!app.isPackaged ? [{ type: 'separator' }, { role: 'toggleDevTools', label: 'Herramientas de desarrollo' }] : [])] },
   { label: 'Ayuda', submenu: [
     { label: 'Guía y ayuda…', accelerator: 'F1', click: () => send('help') },
     { label: 'Buscar actualizaciones…', click: () => checkAndNotifyUpdate(true) },
@@ -140,35 +154,58 @@ const menu = [
 
 let activeFilePath = null;
 let fileWatcher = null;
+let watchedFilePath = null;
 let lastKnownContent = null;
 let watchDebounceTimer = null;
+let suppressWatcherUntil = 0;
 
 function stopFileWatcher() {
+  clearTimeout(watchDebounceTimer);
   if (fileWatcher) {
     try { fileWatcher.close(); } catch (e) {}
     fileWatcher = null;
   }
+  watchedFilePath = null;
 }
 
-function startFileWatcher(targetPath) {
-  stopFileWatcher();
-  if (!targetPath || !isValidProjectPath(targetPath) || !fs.existsSync(targetPath)) return;
-  
-  try {
-    lastKnownContent = fs.readFileSync(targetPath, 'utf8');
-  } catch (e) {
-    lastKnownContent = null;
+function startFileWatcher(targetPath, knownContent = null) {
+  if (!targetPath || !isValidProjectPath(targetPath) || !fs.existsSync(targetPath)) {
+    stopFileWatcher();
+    return;
+  }
+  const resolved = path.resolve(targetPath);
+
+  if (knownContent !== null) {
+    lastKnownContent = knownContent;
+  } else {
+    try {
+      lastKnownContent = fs.readFileSync(resolved, 'utf8');
+    } catch (e) {
+      lastKnownContent = null;
+    }
   }
 
+  // Si ya estamos vigilando este mismo archivo, no hace falta recrear el watcher.
+  if (fileWatcher && watchedFilePath === resolved) return;
+
+  stopFileWatcher();
+  const dir = path.dirname(resolved);
+  const base = path.basename(resolved).toLowerCase();
+
   try {
-    fileWatcher = fs.watch(targetPath, eventType => {
+    // Vigilar el directorio padre sobrevive a escrituras atómicas (rename/cambio de inodo)
+    // de servicios en la nube como Drive, Dropbox o OneDrive en Linux y macOS.
+    fileWatcher = fs.watch(dir, (eventType, filename) => {
+      if (Date.now() < suppressWatcherUntil) return;
+      if (filename && path.basename(String(filename)).toLowerCase() !== base) return;
       if (eventType === 'change' || eventType === 'rename') {
         clearTimeout(watchDebounceTimer);
         watchDebounceTimer = setTimeout(() => {
-          checkExternalChange(targetPath);
+          checkExternalChange(resolved);
         }, 400);
       }
     });
+    watchedFilePath = resolved;
     fileWatcher.on('error', () => {
       stopFileWatcher();
     });
@@ -176,7 +213,7 @@ function startFileWatcher(targetPath) {
 }
 
 function checkExternalChange(targetPath) {
-  if (!fs.existsSync(targetPath)) return;
+  if (!targetPath || watchedFilePath !== targetPath || !fs.existsSync(targetPath)) return;
   try {
     const current = fs.readFileSync(targetPath, 'utf8');
     if (lastKnownContent !== null && current !== lastKnownContent) {
@@ -188,7 +225,39 @@ function checkExternalChange(targetPath) {
   } catch (e) {}
 }
 
+function openExternalProjectFile(p) {
+  if (!p || !isValidProjectPath(p) || !fs.existsSync(p)) return;
+  if (!win || win.isDestroyed()) {
+    fileToOpenOnStartup = p;
+    return;
+  }
+  try {
+    const resolved = path.resolve(p);
+    const content = fs.readFileSync(resolved, 'utf8');
+    const data = JSON.parse(content);
+    activeFilePath = resolved;
+    startFileWatcher(resolved, content);
+    win.webContents.send('file:open-external', { path: resolved, data });
+  } catch (e) {
+    dialog.showErrorBox('No se pudo abrir', 'El archivo no es un proyecto válido.');
+  }
+}
+
 ipcMain.handle('app:version', () => app.getVersion());
+
+ipcMain.handle('app:setFullScreen', (e, flag) => {
+  if (!win || win.isDestroyed()) return false;
+  const next = typeof flag === 'boolean' ? flag : !win.isFullScreen();
+  win.setFullScreen(next);
+  return next;
+});
+
+ipcMain.handle('file:unwatch', () => {
+  stopFileWatcher();
+  activeFilePath = null;
+  lastKnownContent = null;
+  return true;
+});
 
 ipcMain.handle('app:fileToOpen', () => {
   const p = fileToOpenOnStartup;
@@ -196,24 +265,26 @@ ipcMain.handle('app:fileToOpen', () => {
   if (p && isValidProjectPath(p) && fs.existsSync(p)) {
     try {
       activeFilePath = path.resolve(p);
-      const content = fs.readFileSync(p, 'utf8');
-      lastKnownContent = content;
-      startFileWatcher(activeFilePath);
-      return { path: p, data: JSON.parse(content) };
+      const content = fs.readFileSync(activeFilePath, 'utf8');
+      startFileWatcher(activeFilePath, content);
+      return { path: activeFilePath, data: JSON.parse(content) };
     }
     catch (e) { return null; }
   }
   return null;
 });
 
-ipcMain.handle('file:readPath', async (e, p) => {
+ipcMain.handle('file:readPath', async (e, p, opts) => {
   if (!isValidProjectPath(p) || !fs.existsSync(p)) return { error: 'not_found' };
+  const shouldWatch = !opts || opts.watch !== false;
   try {
-    activeFilePath = path.resolve(p);
-    const content = fs.readFileSync(p, 'utf8');
-    lastKnownContent = content;
-    startFileWatcher(activeFilePath);
-    return { path: p, data: JSON.parse(content) };
+    const resolved = path.resolve(p);
+    const content = fs.readFileSync(resolved, 'utf8');
+    if (shouldWatch) {
+      activeFilePath = resolved;
+      startFileWatcher(activeFilePath, content);
+    }
+    return { path: resolved, data: JSON.parse(content) };
   }
   catch (err) { return { error: 'invalid', message: err.message }; }
 });
@@ -233,22 +304,27 @@ ipcMain.handle('file:open', async () => {
   if (!isValidProjectPath(p)) return null;
   try {
     activeFilePath = path.resolve(p);
-    const content = fs.readFileSync(p, 'utf8');
-    lastKnownContent = content;
-    startFileWatcher(activeFilePath);
-    return { path: p, data: JSON.parse(content) };
+    const content = fs.readFileSync(activeFilePath, 'utf8');
+    startFileWatcher(activeFilePath, content);
+    return { path: activeFilePath, data: JSON.parse(content) };
   }
   catch (e) { dialog.showErrorBox('No se pudo abrir', 'El archivo no es un proyecto válido.'); return null; }
 });
 
-ipcMain.handle('file:write', (e, data, p) => {
+ipcMain.handle('file:write', (e, data, p, opts) => {
+  const shouldWatch = !opts || opts.watch !== false;
   const target = (p && isValidProjectPath(p)) ? path.resolve(p) : activeFilePath;
   if (!target || !isValidProjectPath(target) || typeof data !== 'string') return false;
   try {
+    const isWatched = watchedFilePath && watchedFilePath.toLowerCase() === target.toLowerCase();
+    if (isWatched || shouldWatch) suppressWatcherUntil = Date.now() + 800;
     writeProjectFile(target, data);
-    lastKnownContent = data;
-    activeFilePath = target;
-    startFileWatcher(target);
+    if (shouldWatch) {
+      activeFilePath = target;
+      startFileWatcher(target, data);
+    } else if (isWatched) {
+      lastKnownContent = data;
+    }
     return true;
   } catch (x) { return false; }
 });
@@ -260,10 +336,10 @@ ipcMain.on('file:writeSync', (e, data, p) => {
     return;
   }
   try {
+    suppressWatcherUntil = Date.now() + 800;
     writeProjectFile(target, data);
-    lastKnownContent = data;
     activeFilePath = target;
-    startFileWatcher(target);
+    startFileWatcher(target, data);
     e.returnValue = true;
   } catch (x) { e.returnValue = false; }
 });
@@ -325,17 +401,19 @@ function getDocumentsGuionLabPath() {
 }
 
 function getGoogleDrivePath() {
-  for (let code = 67; code <= 90; code++) {
-    const letter = String.fromCharCode(code) + ':\\';
-    try {
-      if (fs.existsSync(letter)) {
-        const subSpanish = path.join(letter, 'Mi unidad');
-        if (fs.existsSync(subSpanish)) return subSpanish;
-        const subEnglish = path.join(letter, 'My Drive');
-        if (fs.existsSync(subEnglish)) return subEnglish;
-        if (fs.existsSync(path.join(letter, '.drivefs'))) return letter;
-      }
-    } catch (e) {}
+  if (process.platform === 'win32') {
+    for (let code = 67; code <= 90; code++) {
+      const letter = String.fromCharCode(code) + ':\\';
+      try {
+        if (fs.existsSync(letter)) {
+          const subSpanish = path.join(letter, 'Mi unidad');
+          if (fs.existsSync(subSpanish)) return subSpanish;
+          const subEnglish = path.join(letter, 'My Drive');
+          if (fs.existsSync(subEnglish)) return subEnglish;
+          if (fs.existsSync(path.join(letter, '.drivefs'))) return letter;
+        }
+      } catch (e) {}
+    }
   }
 
   try {
@@ -474,11 +552,11 @@ ipcMain.handle('file:saveAs', async (e, data, name, isCollab) => {
   const r = await dialog.showSaveDialog(win, { defaultPath, filters: FILT });
   if (r.canceled || !r.filePath || !isValidProjectPath(r.filePath)) return null;
   try {
+    suppressWatcherUntil = Date.now() + 800;
     writeProjectFile(r.filePath, data);
-    lastKnownContent = data;
     activeFilePath = path.resolve(r.filePath);
-    startFileWatcher(activeFilePath);
-    return r.filePath;
+    startFileWatcher(activeFilePath, data);
+    return activeFilePath;
   }
   catch (x) { dialog.showErrorBox('No se pudo guardar', String(x.message)); return null; }
 });
@@ -515,10 +593,10 @@ ipcMain.handle('file:createInitialProject', async (e, title, isCollab, data) => 
       counter++;
     }
 
+    suppressWatcherUntil = Date.now() + 800;
     writeProjectFile(candidate, data);
     activeFilePath = path.resolve(candidate);
-    lastKnownContent = data;
-    startFileWatcher(activeFilePath);
+    startFileWatcher(activeFilePath, data);
     return { success: true, path: activeFilePath };
   } catch (err) {
     return { success: false, error: err.message };
@@ -529,35 +607,41 @@ ipcMain.handle('file:rename', async (e, oldPath, newTitle) => {
   if (!isValidProjectPath(oldPath) || !fs.existsSync(oldPath)) {
     return { success: false, error: 'El archivo a renombrar no existe.' };
   }
+  const resolvedOld = path.resolve(oldPath);
+  const wasActive = Boolean(activeFilePath && path.resolve(activeFilePath).toLowerCase() === resolvedOld.toLowerCase());
   try {
-    const dir = path.dirname(oldPath);
-    const ext = path.extname(oldPath) || '.guion';
+    const dir = path.dirname(resolvedOld);
+    const ext = path.extname(resolvedOld) || '.guion';
     const safeName = safe(newTitle) + ext;
-    const targetPath = path.join(dir, safeName);
+    const targetPath = path.resolve(path.join(dir, safeName));
 
-    if (path.resolve(oldPath).toLowerCase() === path.resolve(targetPath).toLowerCase()) {
-      if (oldPath !== targetPath) {
-        stopFileWatcher();
+    if (resolvedOld.toLowerCase() === targetPath.toLowerCase()) {
+      if (resolvedOld !== targetPath) {
+        if (wasActive) stopFileWatcher();
         const tmp = targetPath + '.tmp_ren';
-        fs.renameSync(oldPath, tmp);
+        fs.renameSync(resolvedOld, tmp);
         fs.renameSync(tmp, targetPath);
-        activeFilePath = path.resolve(targetPath);
-        startFileWatcher(activeFilePath);
+        if (wasActive) {
+          activeFilePath = targetPath;
+          startFileWatcher(activeFilePath);
+        }
       }
-      return { success: true, newPath: activeFilePath || targetPath };
+      return { success: true, newPath: targetPath };
     }
 
     if (fs.existsSync(targetPath)) {
       return { success: false, error: `Ya existe un archivo llamado "${safeName}" en esa carpeta.` };
     }
 
-    stopFileWatcher();
-    fs.renameSync(oldPath, targetPath);
-    activeFilePath = path.resolve(targetPath);
-    startFileWatcher(activeFilePath);
-    return { success: true, newPath: activeFilePath };
+    if (wasActive) stopFileWatcher();
+    fs.renameSync(resolvedOld, targetPath);
+    if (wasActive) {
+      activeFilePath = targetPath;
+      startFileWatcher(activeFilePath);
+    }
+    return { success: true, newPath: targetPath };
   } catch (err) {
-    if (activeFilePath) startFileWatcher(activeFilePath);
+    if (wasActive && activeFilePath) startFileWatcher(activeFilePath);
     return { success: false, error: err.message };
   }
 });
@@ -613,6 +697,8 @@ function sendUpdaterStatus(payload) {
   }
 }
 
+let manualUpdateCheck = false;
+
 function checkAndNotifyUpdate(manual = false) {
   if (!app.isPackaged) {
     if (manual) {
@@ -625,7 +711,9 @@ function checkAndNotifyUpdate(manual = false) {
     }
     return;
   }
+  manualUpdateCheck = manual;
   autoUpdater.checkForUpdates().catch(err => {
+    manualUpdateCheck = false;
     console.warn('[autoUpdater] Error al comprobar actualizaciones:', err.message);
     const msg = String(err && err.message ? err.message : '');
     const isNotFound = msg.includes('404') || msg.includes('latest.yml') || msg.includes('Cannot find') || msg.includes('release');
@@ -663,6 +751,7 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('update-available', info => {
+    manualUpdateCheck = false;
     sendUpdaterStatus({
       status: 'available',
       version: info.version,
@@ -671,11 +760,21 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('update-not-available', info => {
+    const wasManual = manualUpdateCheck;
+    manualUpdateCheck = false;
     sendUpdaterStatus({
       status: 'not-available',
       version: info.version,
       message: 'GuionLab está actualizado a la última versión.'
     });
+    if (wasManual && win && !win.isDestroyed()) {
+      dialog.showMessageBox(win, {
+        type: 'info',
+        title: 'Actualizaciones de GuionLab',
+        message: 'GuionLab está al día',
+        detail: `Tienes la versión más reciente instalada (v${app.getVersion()}).`
+      });
+    }
   });
 
   autoUpdater.on('download-progress', progress => {
@@ -711,6 +810,7 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('error', err => {
+    manualUpdateCheck = false;
     const msg = String(err && err.message ? err.message : '');
     console.error('[autoUpdater] Error:', msg);
     sendUpdaterStatus({
@@ -731,16 +831,36 @@ function setupAutoUpdater() {
   });
 }
 
-app.whenReady().then(() => {
-  setupAutoUpdater();
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menu));
-  createWindow();
-  app.on('activate', () => {
-    if (!BrowserWindow.getAllWindows().length) {
-      createWindow();
+if (gotSingleInstanceLock) {
+  app.on('second-instance', (event, commandLine) => {
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
+    const externalFile = extractProjectArg(commandLine);
+    if (externalFile) openExternalProjectFile(externalFile);
+  });
+
+  app.on('open-file', (e, filePath) => {
+    e.preventDefault();
+    if (app.isReady() && win && !win.isDestroyed()) {
+      openExternalProjectFile(filePath);
+    } else {
+      fileToOpenOnStartup = filePath;
     }
   });
-});
+
+  app.whenReady().then(() => {
+    setupAutoUpdater();
+    Menu.setApplicationMenu(Menu.buildFromTemplate(menu));
+    createWindow();
+    app.on('activate', () => {
+      if (!BrowserWindow.getAllWindows().length) {
+        createWindow();
+      }
+    });
+  });
+}
 app.on('before-quit', e => {
   if (!forceQuit && win && !win.isDestroyed()) {
     e.preventDefault();

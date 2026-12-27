@@ -1,18 +1,21 @@
 # GuionLab Studio — contexto del proyecto
 
-Aplicación de escritorio para guionistas, en **español**, construida con **Electron 45 + HTML/CSS/JS sin framework**. Versión actual: **1.7.1**. Repositorio: `RafaD03/GuionLab` (rama `main`).
+Aplicación de escritorio para guionistas, en **español**, construida con **Electron 45 + HTML/CSS/JS sin framework**. Versión actual: **1.7.2**. Repositorio: `RafaD03/GuionLab` (rama `main`).
 
 ## Arquitectura
 
 | Archivo | Papel |
 |---|---|
-| `main.js` | Proceso principal: ventana, menú nativo, IPC (`file:*`, `app:*`, `pdf:export`, `snapshot:*Sync`, `app:version`), `fs.watch` para sincronización colaborativa, escritura atómica (`writeProjectFile`), autoUpdater con GitHub Releases. |
+| `main.js` | Proceso principal: instancia única, ventana, menú nativo, IPC (`file:*`, `app:*`, `pdf:export`, `snapshot:*Sync`, `app:version`, `app:setFullScreen`), `fs.watch` sobre el directorio padre para sincronización colaborativa, escritura atómica (`writeProjectFile`), `open-file` (macOS), autoUpdater con GitHub Releases. |
 | `preload.js` | `contextBridge.exposeInMainWorld('api', ...)`: única superficie entre renderer y main. `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. |
-| `src/index.html` | Toda la interfaz y el CSS (incluye `@media print` y estilos de ficha de personaje). Descarga `app.js` al final del `<body>`. |
-| `src/app.js` | ~3.600 líneas, monolito: estado `S`, `norm()` (validación/sanitización), `persist()`/`save()`, `PHASES`, `V.*` (renderizadores), `A` (acciones delegadas), editor de guion virtualizado, compresión de versiones, búsqueda global y autocompletado. |
+| `src/index.html` | Esqueleto HTML de la interfaz (~46 líneas). Carga `styles.css`, `core.js` y `app.js`. |
+| `src/styles.css` | Toda la hoja de estilos (temas claro/oscuro, editor de guion, `@media print` y fichas de personaje). |
+| `src/core.js` | Módulo universal (navegador + Node): constantes de dominio (`TPL`, `SECS`, `WORLD_TEMPLATES`), `norm()`, paginación, búsqueda global y autocompletado. |
+| `src/app.js` | Interfaz y estado `S`: `persist()`/`save()`, `PHASES`, `V.*` (renderizadores), `A` (acciones delegadas) y editor de guion virtualizado. |
+| `test/core.test.js` | Suite de pruebas unitarias con `node --test` (0 dependencias) para la lógica de `src/core.js`. |
 | `scripts/build-linux-packages.js` | Genera `.deb` y paquete universal `.tar.gz` a partir de `dist/linux-unpacked`; depende de `tar`. |
 | `scripts/generate-long-script.js` | Generador de `.guion` sintético para pruebas de rendimiento (`npm run gen:long -- 300`). |
-| `.github/workflows/release.yml` | Al empujar un tag `v*`: compila Windows y Ubuntu, crea el release y sube artefactos + `latest.yml` + `latest-linux.yml`. |
+| `.github/workflows/release.yml` | Al empujar un tag `v*`: verifica sintaxis, ejecuta `npm test`, valida coincidencia de versión, compila Windows, Ubuntu y macOS, y sube artefactos + `latest*.yml`. |
 
 ## Convenciones importantes
 
@@ -26,15 +29,15 @@ Aplicación de escritorio para guionistas, en **español**, construida con **Ele
 
 ## Verificación
 
-No hay suite de tests automatizada. Antes de dar por terminado un cambio:
+Antes de dar por terminado un cambio:
 
-1. `node --check main.js`, `preload.js`, `src/app.js`, `scripts/*.js`.
+1. `npm test` (ejecuta `node --test` sobre `test/core.test.js`) y `node --check main.js`, `preload.js`, `src/core.js`, `src/app.js`, `scripts/*.js`.
 2. Prueba real: lanzar Electron (`npm start`) y comprobar la pantalla afectada; se puede automatizar con `--remote-debugging-port` y CDP (`Runtime.evaluate`, `Page.captureScreenshot`, `Emulation.setEmulatedMedia`).
 3. Para pruebas de carga: `npm run gen:long -- 300` y abrir el `.guion` generado.
 
 ## Publicar una versión
 
-1. Subir versión en `package.json`, `package-lock.json`, `src/app.js` (texto de versión), `README.md`, `README-MAC.txt`, `scripts/build-linux-packages.js`.
+1. Subir versión en `package.json`, `package-lock.json`, `README.md` y `README-MAC.txt` (`src/app.js` y `scripts/build-linux-packages.js` leen la versión automáticamente).
 2. Añadir las notas de la versión nueva en `RELEASE_NOTES` (`src/app.js`); se muestran la primera vez que se abre tras actualizar.
 3. Commit + push a `main`, luego `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. Los scripts de build llevan `--publish never` para que `electron-builder` no intente publicar sin token; el job `release` del workflow publica los assets.

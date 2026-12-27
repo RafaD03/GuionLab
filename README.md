@@ -10,7 +10,7 @@
 ### 1. 💡 Desarrollo dramático y conceptual
 * **Portada profesional**: Título, autor/a o equipo de guion, género, tono, datos de contacto y registro de versión.
 * **Tagline y Sinopsis completa**: Vende tu historia en una frase de impacto y desarrolla el argumento completo (planteamiento, nudo, giro dramático y resolución).
-* **Plantillas de estructura narrativa**: Elige entre el **Save the Cat! / Beat Sheet (15 pasos de Blake Snyder)**, la **Estructura clásica en 3 Actos** o el **Círculo de la historia de Dan Harmon (8 pasos)**.
+* **Plantillas de estructura narrativa**: Elige entre la **Estructura clásica en 3 Actos**, el **Save the Cat! / Beat Sheet (15 pasos de Blake Snyder)** o el **Viaje del héroe (12 pasos)**.
 * **Cuaderno de notas creativas**: Espacio dedicado para ideas sueltas, referencias visuales, investigación y apuntes de desarrollo.
 
 ### 2. 🌍 Construcción de mundo (*Worldbuilding*)
@@ -50,7 +50,7 @@
 * **Exportación PDF profesional**:
   * **Solo Guion Literario**: Con portada reglamentaria, numeración de páginas en esquina superior derecha y proporciones de impresión exactas A4 sin fondos oscuros.
   * **Dossier de Venta Completo**: Unifica sinopsis, mundo, personajes con fotos, localizaciones, escaleta y tratamiento para presentar a productoras o concursos.
-* **Historial de versiones**: Guarda instantáneas de respaldo antes de hacer cambios importantes y restáuralas en cualquier momento. Las instantáneas se comprimen y el historial tiene un tope de 3 MB para que un guion largo no inflar el archivo ni agotar la memoria interna.
+* **Historial de versiones**: Guarda instantáneas de respaldo antes de hacer cambios importantes y restáuralas en cualquier momento. Las instantáneas se comprimen y el historial tiene un tope de 3 MB para que un guion largo no infle el archivo ni agote la memoria interna.
 
 ---
 
@@ -103,7 +103,7 @@ npm start
 ```bash
 npm run dist:win
 ```
-Generará el instalador autoejecutable NSIS en: `dist/GuionLab-Setup-1.7.1.exe`.
+Generará el instalador autoejecutable NSIS en: `dist/GuionLab-Setup-1.7.2.exe`.
 
 ### 🐧 Linux (.deb, .tar.gz y AppImage)
 ```bash
@@ -111,10 +111,10 @@ npm run dist:linux            # tar.gz + .deb artesanal
 npm run dist:linux-appimage   # AppImage (ejecutar en Linux; genera latest-linux.yml)
 ```
 Generará:
-* Paquete para Debian/Ubuntu/Mint: `dist/GuionLab_1.7.1_amd64.deb`
-* Portable: `dist/GuionLab-1.7.1-Linux.tar.gz`
-* Universal con scripts de instalación: `dist/GuionLab-v1.7.1-Linux.tar.gz`
-* AppImage: `dist/GuionLab-1.7.1-Linux.AppImage`
+* Paquete para Debian/Ubuntu/Mint: `dist/GuionLab_1.7.2_amd64.deb`
+* Portable: `dist/GuionLab-1.7.2-Linux.tar.gz`
+* Universal con scripts de instalación: `dist/GuionLab-v1.7.2-Linux.tar.gz`
+* AppImage: `dist/GuionLab-1.7.2-Linux.AppImage`
 
 > **Actualizaciones en Linux:** solo el **AppImage** se actualiza automáticamente (lee `latest-linux.yml`). Quien use `.deb` o `.tar.gz` debe descargar la nueva versión desde GitHub Releases.
 
@@ -131,7 +131,7 @@ Generará el paquete instalador `.dmg` para macOS (compatible con Apple Silicon 
 
 El workflow `.github/workflows/release.yml` compila y publica el release automáticamente al empujar una etiqueta `v*`:
 
-1. Actualizar la versión en `package.json`, `package-lock.json`, `src/app.js`, `README.md`, `README-MAC.txt` y `scripts/build-linux-packages.js`, y añadir las notas de la versión nueva en `RELEASE_NOTES` (`src/app.js`) para que aparezcan la primera vez que se abra tras actualizar.
+1. Actualizar la versión en `package.json`, `package-lock.json`, `README.md` y `README-MAC.txt` (la interfaz y el script de Linux leen la versión automáticamente de `package.json`), y añadir las notas de la versión nueva en `RELEASE_NOTES` (`src/app.js`) para que aparezcan la primera vez que se abra tras actualizar.
 2. `git add -A && git commit -m "GuionLab vX.Y.Z: ..." && git push origin main`
 3. `git tag vX.Y.Z && git push origin vX.Y.Z`
 

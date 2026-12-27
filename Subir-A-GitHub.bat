@@ -13,11 +13,23 @@ if "%msg%"=="" set msg=Actualizacion GuionLab %date% %time%
 
 git add .
 git commit -m "%msg%"
+if errorlevel 1 (
+  echo.
+  echo No se creo ningun commit ^(sin cambios o error en git commit^).
+  pause > nul
+  exit /b 1
+)
 echo.
 echo Subiendo cambios a GitHub...
 git push origin main
+if errorlevel 1 (
+  echo.
+  echo Error al subir cambios a GitHub.
+  pause > nul
+  exit /b 1
+)
 
 echo.
 echo ========================================================
-echo ?Completado! Presiona cualquier tecla para salir...
+echo ¡Completado! Presiona cualquier tecla para salir...
 pause > nul

@@ -5,6 +5,12 @@ const tar = require('tar');
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const LINUX_UNPACKED = path.join(DIST, 'linux-unpacked');
+const VERSION = require(path.join(ROOT, 'package.json')).version;
+
+function setEntryMode(entry, mode) {
+  entry.mode = mode;
+  if (entry.stat) entry.stat.mode = (entry.stat.mode & ~0o777) | mode;
+}
 
 function makeArHeader(name, size, mode = '100644', mtime = 0) {
   const buf = Buffer.alloc(60, 0x20); // 60 bytes filled with ASCII spaces
@@ -43,7 +49,7 @@ async function buildDeb() {
 
   // 2. Control files
   const controlContent = `Package: guionlab
-Version: 1.7.1
+Version: ${VERSION}
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -59,11 +65,10 @@ Description: GuionLab Studio: preproduccion y escritura de guiones
 
   const postinstContent = `#!/bin/sh
 set -e
-chmod +x /opt/guionlab/guionlab 2>/dev/null || true
+chmod +x /opt/guionlab/guionlab /usr/bin/guionlab 2>/dev/null || true
 if [ -f /opt/guionlab/chrome-sandbox ]; then
     chmod 4755 /opt/guionlab/chrome-sandbox 2>/dev/null || chmod +x /opt/guionlab/chrome-sandbox 2>/dev/null || true
 fi
-ln -sf /opt/guionlab/guionlab /usr/bin/guionlab 2>/dev/null || true
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q /usr/share/applications || true
 fi
@@ -72,12 +77,11 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 exit 0
 `;
-  fs.writeFileSync(path.join(controlDir, 'postinst'), postinstContent.replace(/\r\n/g, '\n'), 'utf8');
+  fs.writeFileSync(path.join(controlDir, 'postinst'), postinstContent.replace(/\r\n/g, '\n'), { encoding: 'utf8', mode: 0o755 });
 
   const postrmContent = `#!/bin/sh
 set -e
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
-    rm -f /usr/bin/guionlab
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database -q /usr/share/applications || true
     fi
@@ -87,14 +91,13 @@ if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
 fi
 exit 0
 `;
-  fs.writeFileSync(path.join(controlDir, 'postrm'), postrmContent.replace(/\r\n/g, '\n'), 'utf8');
+  fs.writeFileSync(path.join(controlDir, 'postrm'), postrmContent.replace(/\r\n/g, '\n'), { encoding: 'utf8', mode: 0o755 });
 
   const prermContent = `#!/bin/sh
 set -e
-rm -f /usr/bin/guionlab
 exit 0
 `;
-  fs.writeFileSync(path.join(controlDir, 'prerm'), prermContent.replace(/\r\n/g, '\n'), 'utf8');
+  fs.writeFileSync(path.join(controlDir, 'prerm'), prermContent.replace(/\r\n/g, '\n'), { encoding: 'utf8', mode: 0o755 });
 
   // Pack control.tar.gz
   const controlTarPath = path.join(staging, 'control.tar.gz');
@@ -103,7 +106,10 @@ exit 0
       gzip: true,
       portable: true,
       file: controlTarPath,
-      cwd: controlDir
+      cwd: controlDir,
+      onWriteEntry(entry) {
+        if (/^(postinst|postrm|prerm)$/.test(entry.path)) setEntryMode(entry, 0o755);
+      }
     },
     ['control', 'postinst', 'postrm', 'prerm']
   );
@@ -146,7 +152,7 @@ Keywords=script;screenplay;guion;cine;teatro;historia;
   const binWrapperContent = `#!/bin/sh
 exec /opt/guionlab/guionlab "$@"
 `;
-  fs.writeFileSync(path.join(usrBin, 'guionlab'), binWrapperContent.replace(/\r\n/g, '\n'), 'utf8');
+  fs.writeFileSync(path.join(usrBin, 'guionlab'), binWrapperContent.replace(/\r\n/g, '\n'), { encoding: 'utf8', mode: 0o755 });
 
   // Pack data.tar.gz
   console.log('  -> Empaquetando data.tar.gz (puede tardar unos segundos)...');
@@ -156,13 +162,18 @@ exec /opt/guionlab/guionlab "$@"
       gzip: true,
       portable: true,
       file: dataTarPath,
-      cwd: dataDir
+      cwd: dataDir,
+      onWriteEntry(entry) {
+        if (entry.path === 'usr/bin/guionlab' || entry.path === 'opt/guionlab/guionlab') {
+          setEntryMode(entry, 0o755);
+        }
+      }
     },
     ['opt', 'usr']
   );
 
   // 4. Assemble ar archive (.deb)
-  const debOutputPath = path.join(DIST, 'GuionLab_1.7.1_amd64.deb');
+  const debOutputPath = path.join(DIST, `GuionLab_${VERSION}_amd64.deb`);
   console.log('  -> Ensamblando archivo final .deb...');
 
   const debStream = fs.createWriteStream(debOutputPath);
@@ -200,7 +211,8 @@ exec /opt/guionlab/guionlab "$@"
 async function buildUniversalPackage() {
   console.log('📦 Construyendo paquete universal para Linux con instalador automático...');
   const stagingRoot = path.join(DIST, 'linux-pkg-staging');
-  const bundleDir = path.join(stagingRoot, 'GuionLab-v1.7.1-Linux');
+  const bundleName = `GuionLab-v${VERSION}-Linux`;
+  const bundleDir = path.join(stagingRoot, bundleName);
 
   fs.rmSync(stagingRoot, { recursive: true, force: true });
   fs.mkdirSync(bundleDir, { recursive: true });
@@ -226,25 +238,25 @@ StartupWMClass=GuionLab
 MimeType=application/x-guionlab;
 Keywords=script;screenplay;guion;cine;teatro;historia;
 `;
-  fs.writeFileSync(path.join(bundleDir, 'guionlab.desktop'), desktopContent.replace(/\\r\\n/g, '\\n'), 'utf8');
+  fs.writeFileSync(path.join(bundleDir, 'guionlab.desktop'), desktopContent.replace(/\r\n/g, '\n'), 'utf8');
 
   // 4. Script de instalación automática
   const installShContent = `#!/bin/bash
 # ========================================================
-# Instalador de GuionLab Studio v1.7.1 para Linux
+# Instalador de GuionLab Studio v${VERSION} para Linux
 # ========================================================
 
 set -e
 
-RED='\\\\033[0;31m'
-GREEN='\\\\033[0;32m'
-CYAN='\\\\033[0;36m'
-YELLOW='\\\\033[1;33m'
-BOLD='\\\\033[1m'
-NC='\\\\033[0m'
+RED='\\033[0;31m'
+GREEN='\\033[0;32m'
+CYAN='\\033[0;36m'
+YELLOW='\\033[1;33m'
+BOLD='\\033[1m'
+NC='\\033[0m'
 
 echo -e "\${CYAN}\${BOLD}========================================================\${NC}"
-echo -e "\${CYAN}\${BOLD}         Instalador de GuionLab Studio v1.7.1          \${NC}"
+echo -e "\${CYAN}\${BOLD}         Instalador de GuionLab Studio v${VERSION}          \${NC}"
 echo -e "\${CYAN}\${BOLD}========================================================\${NC}"
 echo ""
 
@@ -317,7 +329,7 @@ echo -e "  1. El menú de aplicaciones de tu distribución Linux (busca 'GuionLa
 echo -e "  2. O directamente desde el terminal escribiendo: \${CYAN}guionlab\${NC}"
 echo ""
 `;
-  fs.writeFileSync(path.join(bundleDir, 'instalar.sh'), installShContent.replace(/\\r\\n/g, '\\n'), 'utf8');
+  fs.writeFileSync(path.join(bundleDir, 'instalar.sh'), installShContent.replace(/\r\n/g, '\n'), { encoding: 'utf8', mode: 0o755 });
 
   // 5. Script desinstalador
   const uninstallShContent = `#!/bin/bash
@@ -351,7 +363,7 @@ fi
 
 echo "✓ GuionLab ha sido desinstalado correctamente de tu sistema."
 `;
-  fs.writeFileSync(path.join(bundleDir, 'desinstalar.sh'), uninstallShContent.replace(/\\r\\n/g, '\\n'), 'utf8');
+  fs.writeFileSync(path.join(bundleDir, 'desinstalar.sh'), uninstallShContent.replace(/\r\n/g, '\n'), { encoding: 'utf8', mode: 0o755 });
 
   // 6. Lanzador directo sin instalar
   const runDirectShContent = `#!/bin/bash
@@ -359,14 +371,14 @@ SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 chmod +x "$SCRIPT_DIR/guionlab/guionlab" 2>/dev/null || true
 exec "$SCRIPT_DIR/guionlab/guionlab" "$@"
 `;
-  fs.writeFileSync(path.join(bundleDir, 'iniciar-sin-instalar.sh'), runDirectShContent.replace(/\\r\\n/g, '\\n'), 'utf8');
+  fs.writeFileSync(path.join(bundleDir, 'iniciar-sin-instalar.sh'), runDirectShContent.replace(/\r\n/g, '\n'), { encoding: 'utf8', mode: 0o755 });
 
   // 7. README-LINUX.txt
   const readmeContent = `========================================================
-GUIONLAB STUDIO v1.7.1 PARA LINUX
+GUIONLAB STUDIO v${VERSION} PARA LINUX
 ========================================================
 
-¡Hola! Esta es la versión de GuionLab Studio v1.7.1 para sistemas GNU/Linux
+¡Hola! Esta es la versión de GuionLab Studio v${VERSION} para sistemas GNU/Linux
 (Ubuntu, Linux Mint, Debian, Fedora, Arch Linux, Manjaro, openSUSE, etc.).
 
 OPCIÓN 1: INSTALACIÓN EN EL SISTEMA (RECOMENDADA)
@@ -395,19 +407,24 @@ Para desinstalar GuionLab en cualquier momento:
   ./desinstalar.sh
   (o 'sudo ./desinstalar.sh' si lo instalaste con sudo).
 `;
-  fs.writeFileSync(path.join(bundleDir, 'README-LINUX.txt'), readmeContent.replace(/\\r\\n/g, '\\n'), 'utf8');
+  fs.writeFileSync(path.join(bundleDir, 'README-LINUX.txt'), readmeContent.replace(/\r\n/g, '\n'), 'utf8');
 
   // Pack tar.gz
-  const tarOutputPath = path.join(DIST, 'GuionLab-v1.7.1-Linux.tar.gz');
-  console.log('  -> Creando archivo comprimido GuionLab-v1.7.1-Linux.tar.gz...');
+  const tarOutputPath = path.join(DIST, `${bundleName}.tar.gz`);
+  console.log(`  -> Creando archivo comprimido ${bundleName}.tar.gz...`);
   await tar.c(
     {
       gzip: true,
       portable: true,
       file: tarOutputPath,
-      cwd: stagingRoot
+      cwd: stagingRoot,
+      onWriteEntry(entry) {
+        if (entry.path.endsWith('.sh') || entry.path === `${bundleName}/guionlab/guionlab`) {
+          setEntryMode(entry, 0o755);
+        }
+      }
     },
-    ['GuionLab-v1.7.1-Linux']
+    [bundleName]
   );
 
   console.log(`✓ Paquete universal creado exitosamente: ${tarOutputPath}`);

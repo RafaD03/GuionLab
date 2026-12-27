@@ -1,8 +1,8 @@
 ========================================================
-GUIONLAB STUDIO v1.7.1 PARA MACOS
+GUIONLAB STUDIO v1.7.2 PARA MACOS
 ========================================================
 
-¡Hola! Esta es la versión v1.7.1 de GuionLab (reescritura de archivo directa, guardado transparente y lista de personajes fija optimizada) lista para ordenadores Mac (tanto Apple Silicon M1/M2/M3/M4 como Intel).
+¡Hola! Esta es la versión v1.7.2 de GuionLab lista para ordenadores Mac (tanto Apple Silicon M1/M2/M3/M4 como Intel).
 
 CÓMO USARLO EN MAC:
 --------------------------------------------------------
@@ -19,7 +19,7 @@ CÓMO GENERAR EL INSTALADOR OFICIAL .DMG:
 Si prefieres tener el archivo instalable ".dmg" clásico de Mac para instalarlo en la carpeta Aplicaciones:
 1. Haz doble clic en:
    "Compilar-Instalador-Mac.command"
-2. En unos segundos se abrirá la carpeta con el archivo "GuionLab-1.6.1.dmg".
+2. En unos segundos se abrirá la carpeta con el archivo "GuionLab-1.7.2.dmg".
 
 --------------------------------------------------------
 NOTA SOBRE PERMISOS DE ARCHIVOS EN MAC:

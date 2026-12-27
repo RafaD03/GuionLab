@@ -17,6 +17,7 @@ function copyRec(src, dest) {
   if (stat.isDirectory()) {
     fs.mkdirSync(dest, { recursive: true });
     for (const item of fs.readdirSync(src)) {
+      if (item.endsWith('.bak') || item === '.DS_Store' || item === 'Thumbs.db') continue;
       copyRec(path.join(src, item), path.join(dest, item));
     }
   } else {

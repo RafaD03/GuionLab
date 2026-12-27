@@ -2,14 +2,40 @@ name: Release
 
 # Publica un release cuando se empuja una etiqueta vX.Y.Z.
 # IMPORTANTE: subir primero el commit con la version ya cambiada en
-# package.json / package-lock.json / src/app.js / README / scripts de Linux.
+# package.json / package-lock.json / README / README-MAC.txt.
 on:
   push:
     tags:
       - 'v*'
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+      - name: Comprobar sintaxis JS y ejecutar tests
+        run: |
+          node --check main.js
+          node --check preload.js
+          node --check src/core.js
+          node --check src/app.js
+          for f in scripts/*.js; do node --check "$f"; done
+          npm test
+      - name: Comprobar coincidencia de versión con el tag
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          PKG_VER="$(node -p "require('./package.json').version")"
+          LOCK_VER="$(node -p "require('./package-lock.json').version")"
+          if [ "$TAG_VER" != "$PKG_VER" ] || [ "$TAG_VER" != "$LOCK_VER" ]; then
+            echo "Error: el tag ($GITHUB_REF_NAME) no coincide con package.json ($PKG_VER) o package-lock.json ($LOCK_VER)."
+            exit 1
+          fi
+
   windows:
+    needs: [verify]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +54,7 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: [verify]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,8 +76,30 @@ jobs:
             dist/GuionLab-v*-Linux.tar.gz
           if-no-files-found: error
 
+  macos:
+    needs: [verify]
+    runs-on: macos-latest
+    env:
+      # Sin certificado Apple Developer en CI, desactivar la búsqueda automática de firma.
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+      - run: npm ci
+      - run: npm run dist:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/latest-mac.yml
+          if-no-files-found: error
+
   release:
-    needs: [windows, linux]
+    needs: [windows, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -66,3 +115,4 @@ jobs:
           files: |
             artifacts/windows/*
             artifacts/linux/*
+            artifacts/macos/*
