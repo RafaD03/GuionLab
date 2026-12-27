@@ -1,0 +1,43 @@
+# GuionLab Studio — contexto del proyecto
+
+Aplicación de escritorio para guionistas, en **español**, construida con **Electron 45 + HTML/CSS/JS sin framework**. Versión actual: **1.7.1**. Repositorio: `RafaD03/GuionLab` (rama `main`).
+
+## Arquitectura
+
+| Archivo | Papel |
+|---|---|
+| `main.js` | Proceso principal: ventana, menú nativo, IPC (`file:*`, `app:*`, `pdf:export`, `snapshot:*Sync`, `app:version`), `fs.watch` para sincronización colaborativa, escritura atómica (`writeProjectFile`), autoUpdater con GitHub Releases. |
+| `preload.js` | `contextBridge.exposeInMainWorld('api', ...)`: única superficie entre renderer y main. `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`. |
+| `src/index.html` | Toda la interfaz y el CSS (incluye `@media print` y estilos de ficha de personaje). Descarga `app.js` al final del `<body>`. |
+| `src/app.js` | ~3.600 líneas, monolito: estado `S`, `norm()` (validación/sanitización), `persist()`/`save()`, `PHASES`, `V.*` (renderizadores), `A` (acciones delegadas), editor de guion virtualizado, compresión de versiones, búsqueda global y autocompletado. |
+| `scripts/build-linux-packages.js` | Genera `.deb` y paquete universal `.tar.gz` a partir de `dist/linux-unpacked`; depende de `tar`. |
+| `scripts/generate-long-script.js` | Generador de `.guion` sintético para pruebas de rendimiento (`npm run gen:long -- 300`). |
+| `.github/workflows/release.yml` | Al empujar un tag `v*`: compila Windows y Ubuntu, crea el release y sube artefactos + `latest.yml` + `latest-linux.yml`. |
+
+## Convenciones importantes
+
+- **Interfaz en español**, bordes rectos (2–4 px), sin librerías de UI ni bundler.
+- El archivo `.guion` es **JSON autocontenido y portable**; nunca añadir dependencias de ficheros externos para guardar un proyecto.
+- **IDs internos de pestañas** (`cover`, `syn`, `str`, `notes`, `world`, `chars`, `locs`, `board`, `treat`, `script`, `dos`, `vers`, `config`) se usan en `V[tab]()`, `data-t`, `phaseLastTab` y atajos: **no renombrarlos** al cambiar etiquetas o fases.
+- Todo HTML dinámico pasa por `esc()`; imágenes de personaje validadas por `safePhoto()` (solo data-URI de imagen); colores por `safeColor()`.
+- Escritura de proyectos siempre vía `writeProjectFile()` (temporal + `rename`), nunca `writeFileSync` directo sobre el `.guion`.
+- Versiones: instantáneas comprimidas con zlib (`gz:` + base64) con presupuesto de 3 MB (`SNAPSHOT_BUDGET`). `norm()` debe seguir aceptando JSON plano y comprimido.
+- Paginación del guion **virtualizada**: solo se renderizan las páginas visibles (`renderScriptWindow`), el resto son `.script-page-spacer` de `PAGE_STEP = 1056 + 36` px. Al tocar esto, verificar foco, cursor y salto a bloques no renderizados (`focusScriptBlock`).
+
+## Verificación
+
+No hay suite de tests automatizada. Antes de dar por terminado un cambio:
+
+1. `node --check main.js`, `preload.js`, `src/app.js`, `scripts/*.js`.
+2. Prueba real: lanzar Electron (`npm start`) y comprobar la pantalla afectada; se puede automatizar con `--remote-debugging-port` y CDP (`Runtime.evaluate`, `Page.captureScreenshot`, `Emulation.setEmulatedMedia`).
+3. Para pruebas de carga: `npm run gen:long -- 300` y abrir el `.guion` generado.
+
+## Publicar una versión
+
+1. Subir versión en `package.json`, `package-lock.json`, `src/app.js` (texto de versión), `README.md`, `README-MAC.txt`, `scripts/build-linux-packages.js`.
+2. Añadir las notas de la versión nueva en `RELEASE_NOTES` (`src/app.js`); se muestran la primera vez que se abre tras actualizar.
+3. Commit + push a `main`, luego `git tag vX.Y.Z && git push origin vX.Y.Z`.
+4. Los scripts de build llevan `--publish never` para que `electron-builder` no intente publicar sin token; el job `release` del workflow publica los assets.
+5. Verificar que el release contenga `latest.yml` (Windows) y `latest-linux.yml` (AppImage) con URLs que coincidan con los artefactos reales.
+
+Más detalle en `README.md`.
