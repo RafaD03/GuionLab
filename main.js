@@ -1,23 +1,16 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
+const {
+  safeFileName: safe,
+  isValidProjectPath,
+  extractProjectArg,
+  writeProjectFileAtomic: writeProjectFile
+} = require('./src/main-utils');
+
 let win;
 let forceQuit = false;
-let fileToOpenOnStartup = null;
-
-function extractProjectArg(argv) {
-  if (!Array.isArray(argv)) return null;
-  for (let i = argv.length - 1; i >= 1; i--) {
-    const arg = argv[i];
-    if (!arg || arg.startsWith('-')) continue;
-    if ((arg.toLowerCase().endsWith('.guion') || arg.toLowerCase().endsWith('.json')) && fs.existsSync(arg)) {
-      return arg;
-    }
-  }
-  return null;
-}
-
-fileToOpenOnStartup = extractProjectArg(process.argv);
+let fileToOpenOnStartup = extractProjectArg(process.argv);
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -25,31 +18,6 @@ if (!gotSingleInstanceLock) {
 }
 const FILT = [{ name: 'Proyecto de GuionLab', extensions: ['guion', 'json'] }];
 const send = c => win && win.webContents.send('menu', c);
-const safe = s => {
-  const base = String(s || 'Proyecto').replace(/[\\/:*?"<>|]/g, '').replace(/[. ]+$/g, '').trim();
-  // Nombres reservados de Windows (con o sin extensión).
-  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base)) return 'Proyecto';
-  return base || 'Proyecto';
-};
-
-// Escritura atómica: se escribe en un temporal y se renombra, de modo que un
-// corte de luz nunca deje un .guion a medias.
-function writeProjectFile(target, data) {
-  const tmp = target + '.tmp_' + process.pid + '_' + Date.now();
-  try {
-    fs.writeFileSync(tmp, data, 'utf8');
-    fs.renameSync(tmp, target);
-  } catch (err) {
-    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (e) {}
-    throw err;
-  }
-}
-
-function isValidProjectPath(p) {
-  if (typeof p !== 'string' || !p.trim()) return false;
-  const ext = path.extname(p).toLowerCase();
-  return ext === '.guion' || ext === '.json';
-}
 
 // Las instantáneas de versiones viajan comprimidas para que un guion largo
 // no multiplique su tamaño por el número de versiones guardadas.

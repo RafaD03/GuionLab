@@ -20,7 +20,9 @@ jobs:
         run: |
           node --check main.js
           node --check preload.js
+          node --check src/main-utils.js
           node --check src/core.js
+          for f in src/modules/*.js; do node --check "$f"; done
           node --check src/app.js
           for f in scripts/*.js; do node --check "$f"; done
           npm test

@@ -33,39 +33,41 @@ if (!window.api) window.api = {
   onMenu: () => {}
 };
 
-const KEY = 'guion-studio-v1';
-const KEY_RECENTS = 'guion-studio-recents';
-const KEY_PROJ = 'guion-proj-';
-const KEY_CONFIG = 'guion-studio-config';
-const KEY_LAST_VERSION = 'guionlab-last-version';
-let appVersion = '';
+const {
+  uid, esc, safePhoto, safeColor, wc, blank, norm,
+  PAL, OLD, OLDL, SECS, HK, ALL, fl, pct, secN,
+  TPL, WORLD_TEMPLATES, SCRIPT_TYPES, SCRIPT_TYPE_LABELS, SCENE_TIMES, CHAR_FIELD_LABELS,
+  formatParenthetical, getPlaceholderForType, estimateBlockLines, paginateScript,
+  getWorldFieldLabel, getBeatLabel, collectSearch: coreCollectSearch, searchSnippet, versionCompare,
+  getScriptSuggestions
+} = window.GuionCore;
 
-// Notas que se muestran la primera vez que se abre una versión nueva.
-// Añade aquí un bloque cada vez que subas la versión.
-const RELEASE_NOTES = {
-  '1.7.2': [
-    'Corregida la desincronización de bloques al pulsar Enter en el editor de guion y mejorado el cálculo de saltos de página con líneas largas.',
-    'Autocompletado mejorado en el guion: sugiere personajes escritos en el propio guion (sin ficha) y momentos del día (- DÍA, - NOCHE, etc.).',
-    'Los PDF de guion y dossier ahora conservan los saltos de línea manuales y la portada del dossier tiene margen interior limpio.',
-    'Búsqueda global (Ctrl + F) con nombres legibles en español y salto automático a la plantilla de estructura correspondiente.',
-    'Modo pantalla completa del guion conectado a F11, etiquetas de bloque en español y diálogo de cierre solo cuando hay cambios sin guardar.',
-    'Instancia única, apertura directa de archivos .guion, sincronización de archivos mejorada y paquetes de Linux y macOS corregidos.'
-  ],
-  '1.7.1': [
-    'Navegación reorganizada en cinco fases: Proyecto, Desarrollo, Mundo, Escritura y Entrega.',
-    'Las biografías del dossier y del PDF ahora tienen aspecto de ficha de personaje.',
-    'Autocompletado de localizaciones y personajes mientras escribes el guion.',
-    'Búsqueda global con Ctrl + F en todo el proyecto.',
-    'Corregido el fondo oscuro en la exportación PDF.',
-    'Preparada la actualización automática también para Linux mediante AppImage.'
-  ],
-  '1.7.0': [
-    'Bordes rectos en toda la interfaz.',
-    'Paginación bajo demanda: solo se dibujan las páginas visibles, ideal para guiones largos.',
-    'Historial de versiones comprimido, con aviso si una hoja se desborda.',
-    'Escritura atómica de archivos y varias correcciones de estabilidad.'
-  ]
-};
+const {
+  KEYS, SNAPSHOT_BUDGET, createSnapshotList, readSnapshot: readSnapshotCore,
+  upsertRecent, migrateLegacyStorage
+} = window.GuionStorage;
+const { KEY, KEY_RECENTS, KEY_PROJ, KEY_CONFIG, KEY_LAST_VERSION } = KEYS;
+
+const {
+  RELEASE_NOTES, renderCollabCloudGuide, renderNewProjectModalHtml,
+  renderHelpBody, renderHelpModalHtml, renderExportModalHtml,
+  renderRenameModalHtml, renderDeleteProjectModalHtml,
+  renderGlobalSearchModalHtml, renderWhatsNewModalHtml
+} = window.GuionModals;
+
+const {
+  TABS, PHASES, getPhaseForTab, timeAgo, getFieldValue,
+  renderNavBar: renderNavBarHtml, renderLauncher: renderLauncherHtml,
+  renderRefContent: renderRefContentHtml, renderTabView
+} = window.GuionViews;
+
+const {
+  PAGE_STEP, getScriptStats: getScriptStatsFor, formatScriptStats,
+  computeBlockPageMap: computeBlockPageMapFor, computeVisiblePageRange,
+  renderPagesHtml, renderScriptWindowHtml, renderScriptViewHtml, renderScriptPrintHtml
+} = window.GuionScriptRender;
+
+let appVersion = '';
 
 let CFG = { scriptFocusBox: false, theme: 'auto' };
 try {
@@ -87,28 +89,11 @@ function applyConfig() {
 
 const $ = s => document.querySelector(s), M = $('#main');
 const st = m => $('#st').textContent = m;
-const {
-  uid, esc, safePhoto, safeColor, wc, blank, norm,
-  PAL, OLD, OLDL, SECS, HK, ALL, fl, pct, secN,
-  TPL, WORLD_TEMPLATES, SCRIPT_TYPES, SCRIPT_TYPE_LABELS, SCENE_TIMES, CHAR_FIELD_LABELS,
-  formatParenthetical, getPlaceholderForType, estimateBlockLines, paginateScript,
-  getWorldFieldLabel, getBeatLabel, collectSearch: coreCollectSearch, searchSnippet, versionCompare,
-  getScriptSuggestions
-} = window.GuionCore;
 const collectSearch = q => coreCollectSearch(S, q);
-
-function timeAgo(ts) {
-  if (!ts) return 'Fecha desconocida';
-  const diff = Date.now() - ts;
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return 'Hace un momento';
-  if (m < 60) return `Hace ${m} min`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `Hace ${h} h`;
-  const d = Math.floor(h / 24);
-  if (d < 7) return `Hace ${d} día${d > 1 ? 's' : ''}`;
-  return new Date(ts).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
-}
+const renderNavBar = () => renderNavBarHtml({ inLauncher, currentId, tab, S });
+const renderLauncher = () => renderLauncherHtml(getRecents(), appVersion);
+const renderRefContent = () => renderRefContentHtml(S, scriptRefTab);
+const getScriptStats = () => getScriptStatsFor(S.script);
 
 function getRecents() {
   try {
@@ -124,52 +109,21 @@ function saveRecents(list) {
 }
 
 function initStorage() {
-  let list = getRecents();
-  if (!list.length) {
-    try {
-      const old = localStorage.getItem(KEY);
-      if (old) {
-        const o = JSON.parse(old);
-        const pth = localStorage.getItem(KEY + '-path') || null;
-        const hasOldContent = o && (o.cover?.title || (o.scenes && o.scenes.length) || (o.chars && o.chars.length) || o.treat || o.syn);
-        if (hasOldContent) {
-          const id = uid();
-          localStorage.setItem(KEY_PROJ + id, old);
-          list = [{
-            id,
-            title: o.cover?.title || 'Mi guion',
-            author: o.cover?.author || '',
-            genre: o.cover?.genre || '',
-            path: pth,
-            updatedAt: Date.now(),
-            scenes: (o.scenes || []).length,
-            chars: (o.chars || []).length
-          }];
-          saveRecents(list);
-        }
-      }
-    } catch (e) {}
-  }
-  return list;
+  return migrateLegacyStorage(localStorage, uid);
 }
 
 function updateCurrentInRecents() {
   if (!currentId) return;
-  const list = getRecents();
-  let item = list.find(x => x.id === currentId);
-  if (!item) {
-    item = { id: currentId };
-    list.unshift(item);
-  }
-  item.title = (S.cover && S.cover.title) || 'Proyecto sin título';
-  item.author = (S.cover && S.cover.author) || '';
-  item.genre = (S.cover && S.cover.genre) || '';
-  item.path = filePath || null;
-  item.collab = Boolean(S.collab);
-  item.updatedAt = Date.now();
-  item.scenes = (S.scenes || []).length;
-  item.chars = (S.chars || []).length;
-  list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const list = upsertRecent(getRecents(), {
+    id: currentId,
+    title: (S.cover && S.cover.title) || 'Proyecto sin título',
+    author: (S.cover && S.cover.author) || '',
+    genre: (S.cover && S.cover.genre) || '',
+    path: filePath || null,
+    collab: Boolean(S.collab),
+    scenes: (S.scenes || []).length,
+    chars: (S.chars || []).length
+  });
   saveRecents(list);
 }
 
@@ -177,6 +131,13 @@ let inLauncher = true;
 let currentId = null;
 let S = blank();
 let tab = 'cover';
+let phaseLastTab = {
+  project: 'cover',
+  dev: 'syn',
+  world: 'world',
+  write: 'script',
+  output: 'dos'
+};
 let cur = null;
 let tm = null;
 let dr = null;
@@ -203,7 +164,6 @@ let renderedEnd = -1;
 let scrollRaf = null;
 let suggest = null;
 let searchResults = [];
-const PAGE_STEP = 1056 + 36; // altura de hoja + gap del contenedor
 
 let storageFull = false;
 
@@ -376,199 +336,15 @@ let currentNewProjCloud = 'drive';
 let currentHelpTab = 'collab';
 let currentHelpCloud = 'drive';
 
-function renderCollabCloudGuide(cloud) {
-  if (cloud === 'onedrive') {
-    return `
-      <div style="background:rgba(0,120,212,0.08);border:1px solid rgba(0,120,212,0.25);border-radius:3px;padding:12px 14px;margin-bottom:14px">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px">
-          <b style="font-size:13px;color:var(--ink);display:flex;align-items:center;gap:6px">
-            <span>🟦</span> Microsoft OneDrive (Integrado en Windows)
-          </b>
-          <button class="btn sm" data-a="openonedriveweb" style="padding:4px 10px;font-size:12px;background:#0078d4;border-color:#0078d4;color:#fff" title="Abrir OneDrive web">
-            Abrir OneDrive web ↗
-          </button>
-        </div>
-        <span class="mu" style="font-size:12px;line-height:1.45;display:block">
-          OneDrive viene preinstalado en Windows. Solo necesitas haber iniciado sesión con tu cuenta de Microsoft en el PC.
-          <br><span style="font-size:11px;opacity:0.85">Web oficial: <a href="https://onedrive.live.com" data-a="openonedriveweb" style="color:inherit;text-decoration:underline">onedrive.live.com</a></span>
-        </span>
-      </div>
-
-      <div style="background:var(--sf);border:1px solid var(--ln);border-radius:3px;padding:12px 14px;margin-bottom:14px">
-        <b style="font-size:12px;color:var(--ink);display:block;margin-bottom:8px">📖 Pasos para colaborar con OneDrive:</b>
-        <div style="display:flex;flex-direction:column;gap:10px;font-size:12px;color:var(--mu);line-height:1.55">
-          <div>
-            <b style="color:var(--ink)">1️⃣ Si tú creas el proyecto:</b>
-            <ol style="margin:2px 0 0;padding-left:18px">
-              <li>Pulsa <b>Crear proyecto</b> y guarda con <kbd>Ctrl + S</kbd>. GuionLab te sugerirá tu carpeta de <b>OneDrive</b>.</li>
-              <li>Haz clic derecho sobre esa carpeta en tu explorador o en <a href="https://onedrive.live.com" data-a="openonedriveweb" style="color:var(--ac);text-decoration:underline">onedrive.live.com</a> y dale a <b>Compartir</b> con el correo de tu compañero (con permiso de <b>Edición</b>).</li>
-            </ol>
-          </div>
-          <div style="border-top:1px solid var(--ln);padding-top:8px">
-            <b style="color:var(--ink)">⭐ 2️⃣ Si tu compañero lo ha creado y te lo comparte (¡Paso imprescindible!):</b>
-            <ol style="margin:2px 0 0;padding-left:18px">
-              <li>Abre tu navegador, entra en <a href="https://onedrive.live.com" data-a="openonedriveweb" style="color:var(--ac);text-decoration:underline">onedrive.live.com</a> y ve a la sección <b>«Compartido»</b> (Shared).</li>
-              <li>Selecciona la carpeta compartida y haz clic arriba en <b>«Agregar acceso directo a Mis archivos»</b>.<br>
-                <i style="color:var(--ink);font-size:11px">⚠️ Este paso hace que OneDrive de Windows descargue la carpeta a tu disco duro.</i>
-              </li>
-              <li>En GuionLab pulsa <b>«Abrir archivo…»</b> (<kbd>Ctrl + O</kbd>), navega a tu carpeta de OneDrive y abre el <code>.guion</code>.</li>
-            </ol>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  if (cloud === 'dropbox') {
-    return `
-      <div style="background:rgba(0,97,254,0.08);border:1px solid rgba(0,97,254,0.25);border-radius:3px;padding:12px 14px;margin-bottom:14px">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px">
-          <b style="font-size:13px;color:var(--ink);display:flex;align-items:center;gap:6px">
-            <span>📦</span> Dropbox para ordenadores
-          </b>
-          <button class="btn sm" data-a="opendropboxdl" style="padding:4px 10px;font-size:12px;background:#0061fe;border-color:#0061fe;color:#fff" title="Abrir página oficial de descarga">
-            Descargar Dropbox ↗
-          </button>
-        </div>
-        <span class="mu" style="font-size:12px;line-height:1.45;display:block">
-          Ambos guionistas necesitáis tener instalada la aplicación oficial de Dropbox en vuestros ordenadores.
-          <br><span style="font-size:11px;opacity:0.85">Enlace oficial seguro: <a href="https://www.dropbox.com/install" data-a="opendropboxdl" style="color:inherit;text-decoration:underline">dropbox.com/install</a></span>
-        </span>
-      </div>
-
-      <div style="background:var(--sf);border:1px solid var(--ln);border-radius:3px;padding:12px 14px;margin-bottom:14px">
-        <b style="font-size:12px;color:var(--ink);display:block;margin-bottom:8px">📖 Pasos para colaborar con Dropbox:</b>
-        <div style="display:flex;flex-direction:column;gap:10px;font-size:12px;color:var(--mu);line-height:1.55">
-          <div>
-            <b style="color:var(--ink)">1️⃣ Si tú creas el proyecto:</b>
-            <ol style="margin:2px 0 0;padding-left:18px">
-              <li>Pulsa <b>Crear proyecto</b> y guarda con <kbd>Ctrl + S</kbd> dentro de tu carpeta de <b>Dropbox</b>.</li>
-              <li>Haz clic derecho sobre la carpeta en el Explorador o en <a href="https://dropbox.com" data-a="opendropboxweb" style="color:var(--ac);text-decoration:underline">dropbox.com</a> y dale a <b>Compartir</b> con tu compañero (permiso «Puede editar»).</li>
-            </ol>
-          </div>
-          <div style="border-top:1px solid var(--ln);padding-top:8px">
-            <b style="color:var(--ink)">⭐ 2️⃣ Si tu compañero lo ha creado y te lo comparte:</b>
-            <ol style="margin:2px 0 0;padding-left:18px">
-              <li>Abre la invitación en tu correo o en <a href="https://dropbox.com" data-a="opendropboxweb" style="color:var(--ac);text-decoration:underline">dropbox.com</a> y pulsa <b>«Añadir a Dropbox»</b>.</li>
-              <li>Dropbox sincronizará automáticamente la carpeta en tu disco local (<code>C:\\Usuarios\\...\\Dropbox</code>).</li>
-              <li>En GuionLab pulsa <b>«Abrir archivo…»</b> (<kbd>Ctrl + O</kbd>), navega a tu carpeta de Dropbox y abre el <code>.guion</code>.</li>
-            </ol>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // Google Drive
-  return `
-    <div style="background:var(--ac-glow);border:1px solid var(--ac);border-radius:3px;padding:12px 14px;margin-bottom:14px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px">
-        <b style="font-size:13px;color:var(--ink);display:flex;align-items:center;gap:6px">
-          <span>☁️</span> Google Drive para ordenadores
-        </b>
-        <button class="btn sm" data-a="opendrivedl" style="padding:4px 10px;font-size:12px" title="Abrir página oficial de descarga">
-          Descargar Google Drive ↗
-        </button>
-      </div>
-      <span class="mu" style="font-size:12px;line-height:1.45;display:block">
-        Para sincronizar automáticamente y sin líos, ambos guionistas necesitáis tener instalada la aplicación oficial de Google Drive en el ordenador.
-        <br><span style="font-size:11px;opacity:0.85">Enlace oficial seguro: <a href="https://www.google.com/drive/download/" data-a="opendrivedl" style="color:inherit;text-decoration:underline">google.com/drive/download</a></span>
-      </span>
-    </div>
-
-    <div style="background:var(--sf);border:1px solid var(--ln);border-radius:3px;padding:12px 14px;margin-bottom:14px">
-      <b style="font-size:12px;color:var(--ink);display:block;margin-bottom:8px">📖 Pasos para colaborar con Google Drive:</b>
-      <div style="display:flex;flex-direction:column;gap:10px;font-size:12px;color:var(--mu);line-height:1.55">
-        <div>
-          <b style="color:var(--ink)">1️⃣ Si tú creas el proyecto:</b>
-          <ol style="margin:2px 0 0;padding-left:18px">
-            <li>Pulsa <b>Crear proyecto</b> y guarda con <kbd>Ctrl + S</kbd>. GuionLab te recomendará tu carpeta de <b>Google Drive</b>.</li>
-            <li>Entra en Google Drive y comparte la carpeta del guion con el correo de tu compañero (como <b>Editor</b>).</li>
-          </ol>
-        </div>
-        <div style="border-top:1px solid var(--ln);padding-top:8px">
-          <b style="color:var(--ink)">⭐ 2️⃣ Si tu compañero ya lo ha creado y te lo ha compartido (¡Paso imprescindible!):</b>
-          <ol style="margin:2px 0 0;padding-left:18px">
-            <li>Entra en <a href="https://drive.google.com" data-a="opendriveweb" style="color:var(--ac);text-decoration:underline">drive.google.com</a> y ve a <b>«Compartido conmigo»</b>.</li>
-            <li>Haz <b>clic derecho sobre la carpeta</b> y selecciona <b>«Añadir acceso directo a Mi unidad»</b> (imprescindible para que se descargue a tu disco duro).</li>
-            <li>¡Listo! Cierra esta ventana y en GuionLab pulsa <b>«Abrir archivo…»</b> (<kbd>Ctrl + O</kbd>) para abrir el <code>.guion</code> desde tu carpeta de Google Drive.</li>
-          </ol>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
 function showNewProjectModal() {
   const modal = $('#modal-container');
   if (!modal) {
     createNewProject();
     return;
   }
-
-  const savedWriter = localStorage.getItem('guionlab-writer-name') || '';
-
-  modal.innerHTML = `
-    <div class="modal-card">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
-        <h2 style="margin:0">Nuevo proyecto</h2>
-        <button class="btn g sm" data-a="cancelmodal" style="padding:4px 8px;font-size:13px">✕</button>
-      </div>
-      <p class="sub">Elige cómo vas a escribir tu guion para configurar el entorno de trabajo.</p>
-
-      <div class="fl" style="margin-bottom:18px">
-        <input id="np-title" value="Nuevo proyecto" placeholder="Título provisional">
-        <label>Título del proyecto</label>
-      </div>
-
-      <b style="display:block;font-size:12px;margin-bottom:8px" class="mu">MODALIDAD DE TRABAJO</b>
-      <div class="mode-cards">
-        <div class="mode-card selected" data-a="pickmode" data-mode="solo" id="mode-solo">
-          <span class="mode-card-icon">👤</span>
-          <span class="mode-card-title">Individual</span>
-          <span class="mode-card-desc">Escribirás tú solo. Se guardará por defecto en Documentos/GuionLab.</span>
-        </div>
-        <div class="mode-card" data-a="pickmode" data-mode="collab" id="mode-collab">
-          <span class="mode-card-icon">👥</span>
-          <span class="mode-card-title">Colaborativo</span>
-          <span class="mode-card-desc">Para 2 personas. Compatible con Google Drive, OneDrive y Dropbox.</span>
-        </div>
-      </div>
-
-      <div id="collab-fields" style="display:none;background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:16px;margin-bottom:18px">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px;flex-wrap:wrap">
-          <b style="font-size:11px;color:var(--mu)">ELIGE TU SERVICIO EN LA NUBE:</b>
-          <div style="display:flex;gap:4px">
-            <button class="sub-btn${currentNewProjCloud === 'drive' ? ' on' : ''}" data-a="switchprojcloud" data-cloud="drive" style="padding:3px 10px;font-size:11px">☁️ Google Drive</button>
-            <button class="sub-btn${currentNewProjCloud === 'onedrive' ? ' on' : ''}" data-a="switchprojcloud" data-cloud="onedrive" style="padding:3px 10px;font-size:11px">🟦 OneDrive</button>
-            <button class="sub-btn${currentNewProjCloud === 'dropbox' ? ' on' : ''}" data-a="switchprojcloud" data-cloud="dropbox" style="padding:3px 10px;font-size:11px">📦 Dropbox</button>
-          </div>
-        </div>
-
-        <div id="collab-cloud-guide-container">
-          ${renderCollabCloudGuide(currentNewProjCloud)}
-        </div>
-
-        <div style="margin-top:2px;margin-bottom:14px;font-size:11px;color:var(--mu);text-align:right">
-          <span>💡 Consulta la guía completa en </span><a href="#" data-a="openhelp" style="color:var(--ac);font-weight:600;text-decoration:underline">❓ Ayuda</a><span> en cualquier momento.</span>
-        </div>
-
-        <div class="fl" style="margin-bottom:12px">
-          <input id="np-w1" value="${esc(savedWriter)}" placeholder="Ej. Rafa">
-          <label>Tu nombre o firma</label>
-        </div>
-        <div class="fl">
-          <input id="np-w2" placeholder="Ej. Carlos (opcional)">
-          <label>Nombre de tu co-guionista</label>
-        </div>
-      </div>
-
-      <div class="row" style="justify-content:flex-end;gap:10px;margin-top:20px">
-        <button class="btn g" data-a="cancelmodal">Cancelar</button>
-        <button class="btn" data-a="confirmnewproj">Crear proyecto</button>
-      </div>
-    </div>
-  `;
+  let savedWriter = '';
+  try { savedWriter = localStorage.getItem('guionlab-writer-name') || ''; } catch (e) {}
+  modal.innerHTML = renderNewProjectModalHtml(savedWriter, currentNewProjCloud);
   modal.style.display = 'flex';
 
   const titleInput = $('#np-title');
@@ -576,98 +352,6 @@ function showNewProjectModal() {
     titleInput.focus();
     titleInput.select();
   }
-}
-
-function renderHelpBody(helpTab) {
-  if (helpTab === 'collab') {
-    return `
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:8px;background:var(--bg);padding:8px 12px;border-radius:3px;border:1px solid var(--ln);flex-wrap:wrap">
-        <b style="font-size:12px;color:var(--ink)">Elige tu servicio de almacenamiento en la nube:</b>
-        <div style="display:flex;gap:6px">
-          <button class="sub-btn${currentHelpCloud === 'drive' ? ' on' : ''}" data-a="switchhelpcloud" data-cloud="drive">☁️ Google Drive</button>
-          <button class="sub-btn${currentHelpCloud === 'onedrive' ? ' on' : ''}" data-a="switchhelpcloud" data-cloud="onedrive">🟦 OneDrive</button>
-          <button class="sub-btn${currentHelpCloud === 'dropbox' ? ' on' : ''}" data-a="switchhelpcloud" data-cloud="dropbox">📦 Dropbox</button>
-        </div>
-      </div>
-
-      <div id="help-cloud-guide-content">
-        ${renderCollabCloudGuide(currentHelpCloud)}
-      </div>
-
-      <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:14px;margin-top:12px">
-        <b style="color:var(--ink);font-size:13px;display:block;margin-bottom:6px">🔄 ¿Cómo funciona la sincronización en vivo?</b>
-        <p style="margin:0;font-size:12px;color:var(--mu);line-height:1.6">
-          Funciona exactamente igual con <b>Google Drive</b>, <b>OneDrive</b> o <b>Dropbox</b>: cada vez que cualquiera de los dos guarda (<kbd>Ctrl + S</kbd>), GuionLab detecta el cambio en el archivo compartido en menos de 1 segundo y muestra un aviso amarillo arriba:
-          <i>«Cambios detectados en el archivo compartido»</i>.<br>
-          Al pulsar <b>«Recargar cambios ahora»</b>, GuionLab guarda automáticamente una copia de seguridad en tu pestaña de <b>Historial</b> y recarga la pantalla con el texto más nuevo de tu compañero. ¡Cero riesgos de perder trabajo!
-        </p>
-      </div>
-    `;
-  } else if (helpTab === 'shortcuts') {
-    return `
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:12px 14px">
-          <b style="color:var(--ink);font-size:13px;display:block;margin-bottom:8px">📁 Proyecto y archivos</b>
-          <table style="width:100%;font-size:12px;line-height:1.8;color:var(--mu)">
-            <tr><td><kbd>Ctrl + S</kbd></td><td>Guardar cambios</td></tr>
-            <tr><td><kbd>Ctrl + Shift + S</kbd></td><td>Guardar como…</td></tr>
-            <tr><td><kbd>Ctrl + N</kbd></td><td>Nuevo proyecto</td></tr>
-            <tr><td><kbd>Ctrl + O</kbd></td><td>Abrir archivo .guion</td></tr>
-            <tr><td><kbd>Ctrl + Shift + H</kbd></td><td>Mis proyectos</td></tr>
-            <tr><td><kbd>Ctrl + F</kbd></td><td>Buscar en todo el proyecto</td></tr>
-            <tr><td><kbd>F1</kbd></td><td>Abrir esta ayuda</td></tr>
-          </table>
-        </div>
-
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:12px 14px">
-          <b style="color:var(--ink);font-size:13px;display:block;margin-bottom:8px">📄 Exportación PDF</b>
-          <table style="width:100%;font-size:12px;line-height:1.8;color:var(--mu)">
-            <tr><td><kbd>Ctrl + Shift + P</kbd></td><td>Exportar Guion literario PDF</td></tr>
-            <tr><td><kbd>Ctrl + P</kbd></td><td>Exportar Dossier completo PDF</td></tr>
-            <tr><td><kbd>F11</kbd></td><td>Modo pantalla completa</td></tr>
-            <tr><td><kbd>Esc</kbd></td><td>Salir de pantalla completa / Cerrar ayuda</td></tr>
-          </table>
-        </div>
-      </div>
-
-      <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:12px 14px;margin-top:12px">
-        <b style="color:var(--ink);font-size:13px;display:block;margin-bottom:8px">✍️ Editor de Guion Literario</b>
-        <table style="width:100%;font-size:12px;line-height:1.8;color:var(--mu)">
-          <tr><td style="width:140px"><kbd>Tab</kbd></td><td>Ciclar tipo de bloque (Escena ➔ Acción ➔ Personaje ➔ Diálogo ➔ Acotación ➔ Transición)</td></tr>
-          <tr><td><kbd>Shift + Tab</kbd></td><td>Ciclar tipo de bloque hacia atrás</td></tr>
-          <tr><td><kbd>Ctrl + 1</kbd> a <kbd>6</kbd></td><td>Asignar tipo directo: 1 Escena, 2 Acción, 3 Personaje, 4 Diálogo, 5 Acotación, 6 Transición</td></tr>
-          <tr><td><kbd>Enter</kbd> tras Personaje</td><td>Crea automáticamente el bloque de Diálogo debajo</td></tr>
-          <tr><td><kbd>Enter</kbd> dos veces</td><td>Termina el diálogo y crea un nuevo bloque de Acción</td></tr>
-        </table>
-      </div>
-    `;
-  } else if (helpTab === 'phases') {
-    return `
-      <div style="display:flex;flex-direction:column;gap:10px">
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
-          <b style="color:var(--ink);font-size:13px">1. 📁 Proyecto (Portada, Historial, Ajustes)</b>
-          <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Datos de portada, instantáneas de respaldo y ajustes del proyecto (individual o colaborativo). Los ajustes globales siguen en la cabecera.</p>
-        </div>
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
-          <b style="color:var(--ink);font-size:13px">2. 💡 Desarrollo (Sinopsis, Estructura, Notas)</b>
-          <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Define el título, logline, sinopsis completa, la estructura dramática (Tres actos, Save the Cat o Viaje del héroe) y tus notas de desarrollo.</p>
-        </div>
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
-          <b style="color:var(--ink);font-size:13px">3. 🌍 Mundo (Lógica del mundo, Personajes, Localizaciones)</b>
-          <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Worldbuilding completo (geografía, sociedad, política, economía, magia y tecnología), fichas tridimensionales de personajes y catálogo de lugares.</p>
-        </div>
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
-          <b style="color:var(--ink);font-size:13px">4. ✍️ Escritura (Escaleta, Tratamiento, Guion)</b>
-          <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Secuencia cada escena en tarjetas reordenables, desarróllala en prosa y escribe el guion con formato profesional estándar.</p>
-        </div>
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 14px">
-          <b style="color:var(--ink);font-size:13px">5. 📤 Entrega (Dossier)</b>
-          <p style="margin:2px 0 0;font-size:12px;color:var(--mu)">Consulta el dossier de venta completo (incluyendo el mundo) y expórtalo en PDF desde el botón «Exportar».</p>
-        </div>
-      </div>
-    `;
-  }
-  return '';
 }
 
 function showHelpModal(initialTab = 'collab', initialCloud = currentHelpCloud) {
@@ -681,128 +365,25 @@ function showHelpModal(initialTab = 'collab', initialCloud = currentHelpCloud) {
     modal.querySelectorAll('[data-a="switchhelptab"]').forEach(b => {
       b.classList.toggle('on', b.dataset.tab === currentHelpTab);
     });
-    contentPane.innerHTML = renderHelpBody(currentHelpTab);
+    contentPane.innerHTML = renderHelpBody(currentHelpTab, currentHelpCloud);
     return;
   }
 
-  modal.innerHTML = `
-    <div class="modal-card wide">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px">
-        <div>
-          <h2 style="margin:0;font-size:20px;display:flex;align-items:center;gap:8px">
-            <span>❓</span> Ayuda y Guía de GuionLab
-          </h2>
-          <p class="sub" style="margin:2px 0 0;font-size:13px">Todo lo que necesitas saber para escribir individualmente o a 4 manos.</p>
-        </div>
-        <button class="btn g sm" data-a="cancelmodal" style="padding:6px 10px;font-size:14px;line-height:1">✕</button>
-      </div>
-
-      <div style="display:flex;gap:6px;margin-bottom:16px;border-bottom:1px solid var(--ln);padding-bottom:10px">
-        <button class="sub-btn${currentHelpTab === 'collab' ? ' on' : ''}" data-a="switchhelptab" data-tab="collab">
-          👥 Modo Colaborativo
-        </button>
-        <button class="sub-btn${currentHelpTab === 'shortcuts' ? ' on' : ''}" data-a="switchhelptab" data-tab="shortcuts">
-          ⌨️ Atajos de teclado
-        </button>
-        <button class="sub-btn${currentHelpTab === 'phases' ? ' on' : ''}" data-a="switchhelptab" data-tab="phases">
-          🎬 Fases de escritura
-        </button>
-      </div>
-
-      <div id="help-content-pane">
-        ${renderHelpBody(currentHelpTab)}
-      </div>
-
-      <div class="row" style="justify-content:flex-end;margin-top:20px">
-        <button class="btn" data-a="cancelmodal">Cerrar ayuda</button>
-      </div>
-    </div>
-  `;
+  modal.innerHTML = renderHelpModalHtml(currentHelpTab, currentHelpCloud);
   modal.style.display = 'flex';
 }
 
 function showExportModal() {
   const modal = $('#modal-container');
   if (!modal) return;
-  modal.innerHTML = `
-    <div class="modal-card" style="max-width:560px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px">
-        <div>
-          <h2 style="margin:0;font-size:20px;display:flex;align-items:center;gap:8px">
-            <span>📤</span> Exportar a PDF
-          </h2>
-          <p class="sub" style="margin:2px 0 0;font-size:13px">Elige qué documento deseas generar:</p>
-        </div>
-        <button class="btn g sm" data-a="cancelmodal" style="padding:6px 10px;font-size:14px;line-height:1">✕</button>
-      </div>
-
-      <div style="display:flex;flex-direction:column;gap:12px;margin:18px 0">
-        <div class="export-opt-card" data-a="doexportscript">
-          <div style="font-size:32px;flex:none">✍️</div>
-          <div style="flex:1">
-            <b style="font-size:15px;color:var(--ink);display:block;margin-bottom:3px">Solo el Guion Literario</b>
-            <span class="mu" style="font-size:12.5px;line-height:1.45;display:block">
-              Guion en formato estándar de la industria (Courier Prime 12pt, márgenes profesionales, números de página y portada).
-            </span>
-          </div>
-          <button class="btn sm" data-a="doexportscript" style="flex:none">Exportar Guion →</button>
-        </div>
-
-        <div class="export-opt-card" data-a="doexportdossier">
-          <div style="font-size:32px;flex:none">📋</div>
-          <div style="flex:1">
-            <b style="font-size:15px;color:var(--ink);display:block;margin-bottom:3px">Dossier Completo de Venta</b>
-            <span class="mu" style="font-size:12.5px;line-height:1.45;display:block">
-              Dossier completo (portada, logline, sinopsis, la lógica del mundo, personajes, localizaciones, escaleta y tratamiento).
-            </span>
-          </div>
-          <button class="btn g sm" data-a="doexportdossier" style="flex:none">Exportar Dossier →</button>
-        </div>
-      </div>
-
-      <div class="row" style="justify-content:flex-end;margin-top:10px">
-        <button class="btn g" data-a="cancelmodal">Cancelar</button>
-      </div>
-    </div>
-  `;
+  modal.innerHTML = renderExportModalHtml();
   modal.style.display = 'flex';
 }
 
 function showRenameModal(item) {
   const modal = $('#modal-container');
   if (!modal) return;
-
-  const currentTitle = item.title || 'Proyecto sin título';
-  const hasPath = !!item.path;
-
-  modal.innerHTML = `
-    <div class="modal-card">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-        <h2 style="margin:0;font-size:18px">✏️ Renombrar proyecto</h2>
-        <button class="btn g sm" data-a="cancelmodal" style="padding:4px 8px;font-size:13px">✕</button>
-      </div>
-      <p class="sub" style="margin-bottom:14px">
-        ${hasPath ? 'Cambia el título del proyecto y el nombre de su archivo físico en disco.' : 'Cambia el título de este borrador local.'}
-      </p>
-
-      <div class="fl" style="margin-bottom:14px">
-        <input id="rename-title" value="${esc(currentTitle)}" placeholder="Nuevo título del proyecto">
-        <label>Título del proyecto</label>
-      </div>
-
-      ${hasPath ? `
-        <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:10px 12px;margin-bottom:18px;font-size:12px">
-          <span style="color:var(--mu);display:block;margin-bottom:2px">Archivo en disco actual:</span>
-          <code style="word-break:break-all;color:var(--ink)">${esc(item.path)}</code>
-        </div>
-      ` : ''}
-
-      <div class="row" style="justify-content:flex-end;gap:10px">
-        <button class="btn g" data-a="cancelmodal">Cancelar</button>
-        <button class="btn" data-a="confirmrenameproj" data-id="${esc(item.id)}">Renombrar</button>
-      </div>
-    </div>
-  `;
+  modal.innerHTML = renderRenameModalHtml(item);
   modal.style.display = 'flex';
 
   const inp = $('#rename-title');
@@ -885,59 +466,11 @@ function removeRecent(id) {
 }
 
 function showDeleteProjectModal(id) {
-  const list = getRecents();
-  const item = list.find(x => x.id === id);
+  const item = getRecents().find(x => x.id === id);
   if (!item) return;
-
   const modal = $('#modal-container');
   if (!modal) return;
-
-  const title = item.title || 'Proyecto sin título';
-  const hasPath = !!item.path;
-
-  modal.innerHTML = `
-    <div class="modal-card" style="max-width:520px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
-        <div style="display:flex;align-items:center;gap:12px">
-          <div style="width:42px;height:42px;border-radius:3px;background:rgba(224,86,74,0.15);border:1px solid rgba(224,86,74,0.35);display:flex;align-items:center;justify-content:center;font-size:22px;flex:none">
-            🗑️
-          </div>
-          <div>
-            <h2 style="margin:0;font-size:18px;color:var(--ink)">Eliminar proyecto</h2>
-            <span class="mu" style="font-size:13px">Aviso de eliminación del almacenamiento</span>
-          </div>
-        </div>
-        <button class="btn g sm" data-a="cancelmodal" style="padding:4px 8px;font-size:13px">✕</button>
-      </div>
-
-      <div style="background:var(--bg);border:1px solid var(--ln);border-radius:3px;padding:12px 16px;margin-bottom:14px">
-        <b style="font-size:16px;color:var(--ink);display:block;margin-bottom:3px">«${esc(title)}»</b>
-        ${hasPath ? `
-          <div style="font-size:12px;color:var(--mu);font-family:monospace;word-break:break-all">
-            📁 ${esc(item.path)}
-          </div>
-        ` : `
-          <div style="font-size:13px;color:var(--mu)">
-            📝 Borrador guardado localmente en este equipo.
-          </div>
-        `}
-      </div>
-
-      <div style="background:rgba(224,86,74,0.08);border-left:3px solid #e0564a;border-radius:3px;padding:12px 14px;margin-bottom:20px;font-size:13px;line-height:1.5;color:var(--ink)">
-        <b>⚠️ ¿Estás seguro de que quieres continuar?</b><br>
-        ${hasPath ?
-          'Si confirmas, el archivo se <b>eliminará de tu almacenamiento</b> (disco de tu ordenador o carpeta sincronizada en Drive / Dropbox / OneDrive) y desaparecerá de la lista de GuionLab.' :
-          'Si confirmas, este borrador local se <b>eliminará permanentemente del almacenamiento</b> de tu equipo.'}
-      </div>
-
-      <div style="display:flex;justify-content:flex-end;gap:10px">
-        <button class="btn g" data-a="cancelmodal">Cancelar</button>
-        <button class="btn" data-a="confirmdelproj" data-id="${esc(item.id)}" style="background:#e0564a;border-color:#e0564a;color:#fff">
-          Sí, eliminar del almacenamiento
-        </button>
-      </div>
-    </div>
-  `;
+  modal.innerHTML = renderDeleteProjectModalHtml(item);
   modal.style.display = 'flex';
 }
 
@@ -1031,7 +564,7 @@ async function fPdf() {
   st(p ? 'Dossier PDF exportado ✓' : '');
 }
 
-const g = p => p.split('.').reduce((o, k) => o == null ? o : o[k], S) || '';
+const g = p => getFieldValue(S, p);
 function setP(p, v) {
   const k = p.split('.');
   let o = S;
@@ -1042,513 +575,8 @@ function setP(p, v) {
   o[k[0]] = v;
 }
 
-const f = (p, l, t, ph) => '<div class="fl">' + (t == 'ta' ? `<textarea rows="1" data-k="${p}" placeholder="${esc(ph || ' ')}">${esc(g(p))}</textarea>` : `<input data-k="${p}" value="${esc(g(p))}" placeholder="${esc(ph || ' ')}">`) + `<label>${l}</label></div>`;
-const sel = (p, l, o) => `<div class="fl"><select data-k="${p}">${o.map(x => `<option${x == (g(p) || o[0]) ? ' selected' : ''}>${x}</option>`).join('')}</select><label>${l}</label></div>`;
-const head = (t, s) => `<h1>${t}</h1><p class="sub">${s}</p>`;
-
-const TABS = [
-  ['cover', 'Portada'],
-  ['syn', 'Sinopsis'],
-  ['str', 'Estructura'],
-  ['notes', 'Notas'],
-  ['world', 'Mundo'],
-  ['chars', 'Personajes'],
-  ['locs', 'Localizaciones'],
-  ['board', 'Escaleta'],
-  ['treat', 'Tratamiento'],
-  ['script', 'Guion'],
-  ['dos', 'Dossier'],
-  ['vers', 'Historial'],
-  ['config', 'Ajustes']
-];
-
-const PHASES = [
-  {
-    id: 'project',
-    name: 'Proyecto',
-    icon: '📁',
-    tabs: [
-      ['cover', 'Portada'],
-      ['vers', 'Historial'],
-      ['config', 'Ajustes']
-    ]
-  },
-  {
-    id: 'dev',
-    name: 'Desarrollo',
-    icon: '💡',
-    tabs: [
-      ['syn', 'Sinopsis'],
-      ['str', 'Estructura'],
-      ['notes', 'Notas']
-    ]
-  },
-  {
-    id: 'world',
-    name: 'Mundo',
-    icon: '🌍',
-    tabs: [
-      ['world', 'Mundo'],
-      ['chars', 'Personajes'],
-      ['locs', 'Localizaciones']
-    ]
-  },
-  {
-    id: 'write',
-    name: 'Escritura',
-    icon: '✍️',
-    tabs: [
-      ['board', 'Escaleta'],
-      ['treat', 'Tratamiento'],
-      ['script', 'Guion']
-    ]
-  },
-  {
-    id: 'output',
-    name: 'Entrega',
-    icon: '📤',
-    tabs: [
-      ['dos', 'Dossier']
-    ]
-  }
-];
-
-let phaseLastTab = {
-  project: 'cover',
-  dev: 'syn',
-  world: 'world',
-  write: 'script',
-  output: 'dos'
-};
-
-function getPhaseForTab(t) {
-  for (const p of PHASES) {
-    if (p.tabs.some(x => x[0] === t)) return p;
-  }
-  return PHASES[0];
-}
-
-function renderNavBar() {
-  if (inLauncher || (!currentId && tab !== 'config')) return '';
-  if (tab === 'config' && !currentId) return '';
-
-  const activePhase = getPhaseForTab(tab);
-
-  const phaseBtnsHtml = PHASES.map(p => {
-    const isActive = p.id === activePhase.id;
-    return `
-      <button class="phase-btn${isActive ? ' on' : ''}" data-a="pickphase" data-phase="${p.id}" title="${p.name}">
-        <span>${p.icon}</span>
-        <span>${p.name}</span>
-      </button>
-    `;
-  }).join('');
-
-  let subBtnsHtml = '';
-  if (activePhase.tabs.length > 1) {
-    subBtnsHtml = activePhase.tabs.map(tb => {
-      const isTabActive = tb[0] === tab;
-      let countBadge = '';
-      if (tb[0] === 'chars') countBadge = ` (${(S.chars || []).length})`;
-      else if (tb[0] === 'locs') countBadge = ` (${(S.locs || []).length})`;
-      else if (tb[0] === 'board') countBadge = ` (${(S.scenes || []).length})`;
-      else if (tb[0] === 'notes') countBadge = ` (${(S.notes || []).length})`;
-      else if (tb[0] === 'vers') countBadge = ` (${(S.vers || []).length})`;
-
-      return `
-        <button class="sub-btn${isTabActive ? ' on' : ''}" data-t="${tb[0]}" title="${tb[1]}">
-          ${tb[1]}${countBadge}
-        </button>
-      `;
-    }).join('');
-  }
-
-  return `
-    <div class="phase-bar" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-      <div style="display:flex;gap:6px;overflow-x:auto">${phaseBtnsHtml}</div>
-      <button class="btn sm" data-a="openexportmodal" title="Exportar Guion o Dossier en PDF" style="flex:none;margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:6px 14px;font-weight:600">
-        <span>📤</span> Exportar
-      </button>
-    </div>
-    ${subBtnsHtml ? `<div class="sub-bar">${subBtnsHtml}</div>` : ''}
-  `;
-}
-
-const V = {
-  cover: () => head('Portada', 'Los datos de tu proyecto. Aparecen en el dossier.') +
-    f('cover.title', 'Título') + f('cover.author', 'Autor o autora') + f('cover.genre', 'Género y tono', '', 'Ej.: thriller psicológico, comedia negra') + f('cover.contact', 'Contacto', '', 'Correo o teléfono') + f('cover.date', 'Fecha o versión', '', 'Ej.: Borrador 1, octubre 2026'),
-  syn: () => head('Sinopsis', 'El tagline vende la película en una frase. La sinopsis cuenta la historia completa, final incluido.') + f('tag', 'Tagline', '', 'Una frase corta y con gancho') + '<span class="mu" data-c="tag"></span>' + f('syn', 'Sinopsis', 'ta', 'Protagonista, conflicto, giro y final. Entre 150 y 300 palabras.') + '<span class="mu" data-c="syn" data-u="w"></span>',
-  str: () => {
-    const bs = TPL[S.tpl][1];
-    return head('Estructura', 'Elige una plantilla y coloca los giros de tu historia en cada punto.') + '<div class="row">' + Object.entries(TPL).map(([k, v]) => `<button class="btn ${k == S.tpl ? '' : 'g'}" data-a="tpl" data-v="${k}">${v[0]}</button>`).join('') + '</div>' + bs.map((b, i) => b[0] == '#' ? `<h2>${b.slice(1)}</h2>` : f('beats.' + S.tpl + '-' + i, b, 'ta')).join('');
-  },
-  world: () => {
-    const mode = S.worldMode === 'realistic' ? 'realistic' : 'fantasy';
-    const currentTpl = WORLD_TEMPLATES[mode] || WORLD_TEMPLATES.fantasy;
-    const h = head('Mundo', 'La lógica y coherencia interna de tu universo narrativo. Responde solo lo que necesites para tu historia.');
-    const modeSwitcher = `
-      <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap;padding:12px 16px">
-        <div>
-          <b style="font-size:14px;color:var(--ink);display:flex;align-items:center;gap:6px">
-            <span>${currentTpl.icon}</span> Enfoque de mundo: ${currentTpl.name}
-          </b>
-          <span class="mu" style="font-size:12px;display:block;margin-top:2px">
-            Cambia entre fantasía/ciencia ficción y realismo cuando quieras. Tus textos se conservan intactos.
-          </span>
-        </div>
-        <div style="display:flex;gap:6px;flex:none">
-          <button class="btn sm ${mode === 'fantasy' ? '' : 'g'}" data-a="setworldmode" data-mode="fantasy">
-            ✨ Fantasía / Sci-Fi
-          </button>
-          <button class="btn sm ${mode === 'realistic' ? '' : 'g'}" data-a="setworldmode" data-mode="realistic">
-            🏢 Realista / Histórico
-          </button>
-        </div>
-      </div>
-    `;
-    const nav = '<div class="row jn" style="margin-bottom:14px">' + currentTpl.sections.map(s => 
-      `<button class="btn g sm" data-a="jump" data-v="world_${s.id}">${s.icon} ${s.title.replace(/^\d+\.\s*/, '')}</button>`
-    ).join('') + `<button class="btn g sm" data-a="jump" data-v="world_free">📝 Construcción libre</button></div>`;
-
-    const cards = currentTpl.sections.map(s => {
-      const isOpen = op['world_' + s.id] !== false;
-      const fieldsHtml = s.fields.map(([fid, title, placeholder]) => {
-        return f('world.' + fid, title, 'ta', placeholder);
-      }).join('');
-
-      return `
-        <details class="card sec" data-sec="world_${s.id}"${isOpen ? ' open' : ''}>
-          <summary>
-            <span style="font-weight:700;display:flex;align-items:center;gap:8px">
-              <span>${s.icon}</span> <span>${s.title}</span>
-            </span>
-          </summary>
-          <div style="padding-top:10px">
-            ${fieldsHtml}
-          </div>
-        </details>
-      `;
-    }).join('');
-
-    const freeCard = `
-      <details class="card sec" data-sec="world_free"${op['world_free'] !== false ? ' open' : ''}>
-        <summary>
-          <span style="font-weight:700;display:flex;align-items:center;gap:8px">
-            <span>📝</span> <span>Construcción libre y notas del mundo</span>
-          </span>
-        </summary>
-        <div style="padding-top:10px">
-          <p class="mu" style="font-size:13px;margin:0 0 10px">
-            Espacio abierto para volcar información a granel, cronologías, documentos de lore o desarrollar tu universo narrativo a tu propio estilo, sin tener que responder a las preguntas guiadas.
-          </p>
-          ${f('world.free', 'Construcción libre / Información a granel', 'ta', 'Escribe aquí tu worldbuilding libremente: historia previa del mundo, enciclopedia, eventos clave, reglas o apuntes a granel…').replace('<textarea', '<textarea style="min-height:180px"')}
-        </div>
-      </details>
-    `;
-
-    return h + modeSwitcher + nav + cards + freeCard;
-  },
-  chars: () => {
-    if (cur == null || cur >= S.chars.length) cur = S.chars.length ? 0 : null;
-    const av = (c, i) => `<span class="av" data-av="${i}" style="background:${safeColor(c.color)}">${safePhoto(c.photo) ? `<img src="${safePhoto(c.photo)}" alt="">` : esc((c.name || '?').trim().charAt(0).toUpperCase() || '?')}</span>`;
-    const side = '<div class="side">' + S.chars.map((c, i) => `<button class="ci${i == cur ? ' on' : ''}" data-a="pick" data-i="${i}" title="Clic para seleccionar · Clic derecho para eliminar">${av(c, i)}<span class="cn"><b data-nm="${i}">${esc(c.name || 'Sin nombre')}</b><span class="mu">${fl(c, 'role') ? esc(c.a.role) + ' · ' : ''}<span data-pg="${i}">${pct(c)}</span> %</span></span></button>`).join('') + '<button class="btn g" data-a="addc">+ Personaje</button></div>';
-    const c = S.chars[cur], h = head('Personajes', 'Una ficha completa por personaje. Responde solo lo que necesites: cada sección se puede plegar.');
-    if (!c) return h + `<div class="cl">${side}<p class="mu">Aún no hay personajes. Crea el primero con el botón de la izquierda.</p></div>`;
-    const P = 'chars.' + cur + '.', ROLES = ['Indefinido', 'Protagonista', 'Antagonista', 'Secundario', 'Mentor', 'Aliado', 'Interés romántico', 'Figurante'], GEN = ['Indefinido', 'Mujer', 'Hombre', 'No binario', 'Otro'], RK = ['Amistad', 'Familia', 'Pareja', 'Aliado', 'Mentor', 'Rival', 'Enemigo', 'Otro'];
-    const sec = (k, t, body, n) => `<details class="card sec" data-sec="${k}"${(k == 'leg' ? op[k] === true : op[k] !== false) ? ' open' : ''}><summary><span>${t}</span>${n ? `<span class="mu" data-cn="${k}">${secN(c, k)} de ${n}</span>` : ''}</summary>${body}</details>`;
-    const oth = S.chars.filter(x => x != c), by = oth.filter(x => x.rel.some(r => r.to == c.id)).map(x => esc(x.name || 'Sin nombre') + ' (' + esc(x.rel.find(r => r.to == c.id).kind) + ')');
-    const relB = oth.length ? c.rel.map((r, k) => `<div class="rr"><div class="fl"><select data-k="${P}rel.${k}.to"><option value="">Elegir personaje…</option>${oth.map(o => `<option value="${o.id}"${o.id == r.to ? ' selected' : ''}>${esc(o.name || 'Sin nombre')}</option>`).join('')}</select><label>Relación con</label></div>${sel(P + 'rel.' + k + '.kind', 'Tipo', RK)}${f(P + 'rel.' + k + '.note', 'Cómo es esta relación')}<button class="btn g" data-a="delr" data-i="${k}">✕</button></div>`).join('') + '<p><button class="btn g" data-a="addr">+ Relación con otro personaje</button></p>' + (by.length ? `<p class="mu">También aparece en las relaciones de: ${by.join(', ')}</p>` : '') : '<p class="mu">Crea otro personaje para poder relacionarlos entre sí.</p>';
-    const ph = `<div class="ph">${safePhoto(c.photo) ? `<img src="${safePhoto(c.photo)}" alt="">` : '<svg viewBox="0 0 24 24" width="64" height="64" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z"/></svg>'}<button class="btn g sm" data-a="addph">${safePhoto(c.photo) ? 'Cambiar foto' : 'Añadir fotografía +'}</button>${safePhoto(c.photo) ? '<button class="btn g sm" data-a="delph">Quitar</button>' : ''}<input type="file" id="pf" accept="image/*" hidden></div>`;
-    const top = `<div class="card"><div class="hg"><div><div class="fl"><input data-k="${P}name" value="${esc(c.name)}" placeholder=" " style="padding-right:48px"><label>Nombre</label><input type="color" class="cdot" data-k="${P}color" value="${safeColor(c.color)}" title="Color del personaje"></div><div class="trio">${sel(P + 'a.role', 'Rol en la historia', ROLES)}${f(P + 'a.age', 'Edad')}${sel(P + 'a.gender', 'Género', GEN)}</div>${f(P + 'a.one', 'Descripción en una línea')}${f(P + 'a.long', 'Descripción extensa', 'ta')}${f(P + 'a.dream', 'Dreamcast', 'ta', 'Actores o actrices que lo interpretarían')}</div>${ph}</div></div>`;
-    const freeCard = `
-      <details class="card sec" data-sec="char_free"${op['char_free'] !== false ? ' open' : ''}>
-        <summary>
-          <span style="font-weight:700;display:flex;align-items:center;gap:8px">
-            <span>📝</span> <span>Construcción libre y notas del personaje</span>
-          </span>
-        </summary>
-        <div style="padding-top:10px">
-          <p class="mu" style="font-size:13px;margin:0 0 10px">
-            Espacio abierto para volcar información a granel sobre este personaje, monólogos, trasfondo, anécdotas o tu propia ficha personalizada sin tener que responder a las preguntas guiadas.
-          </p>
-          ${f(P + 'a.free', 'Construcción libre / Información a granel del personaje', 'ta', 'Escribe aquí libremente todo lo que quieras sobre el personaje: trasfondo, voz, anécdotas, psicología o tu propia ficha a tu manera…').replace('<textarea', '<textarea style="min-height:180px"')}
-        </div>
-      </details>
-    `;
-    const body = SECS.map(x => sec(x[0], x[1], (x[0] == 'rel' ? relB : '') + x[2].map(q => f(P + 'a.' + q[0], q[1], 'ta')).join(''), x[2].length)).join('');
-    const nav = '<div class="row jn">' +
-      `<button class="btn g sm" data-a="jump" data-v="char_free">📝 Libre</button>` +
-      SECS.map(x => `<button class="btn g sm" data-a="jump" data-v="${x[0]}">${x[1]}</button>`).join('') +
-      '</div>';
-    return h + nav + `<div class="cl">${side}<div>${top}${freeCard}${body}${c.a.legacy ? sec('leg', 'Notas del formato anterior', f(P + 'a.legacy', 'Notas migradas', 'ta'), 0) : ''}<p><button class="btn g" data-a="delc">Eliminar personaje</button></p></div></div>`;
-  },
-  locs: () => head('Localizaciones', 'Una ficha por lugar. Sus nombres salen como sugerencias al escribir los encabezados de la escaleta.') + S.locs.map((l, i) => `<div class="card"><div class="row"><select data-k="locs.${i}.kind" style="width:auto">${['INT.', 'EXT.', 'INT./EXT.'].map(o => `<option${o == l.kind ? ' selected' : ''}>${o}</option>`).join('')}</select><input data-k="locs.${i}.name" value="${esc(l.name)}" placeholder="Nombre del lugar" style="flex:1"><button class="btn g" data-a="dell" data-i="${i}">✕</button></div>` + f(`locs.${i}.desc`, 'Descripción y atmósfera', 'ta') + f(`locs.${i}.note`, 'Notas de producción o escenas donde aparece', 'ta') + '</div>').join('') + '<button class="btn" data-a="addl">+ Localización</button>',
-  board: () => head('Escaleta', `${S.scenes.length} escenas. Arrastra el asa o usa las flechas para reordenar.`) + `<datalist id="dl">${S.locs.filter(l => l.name).map(l => `<option value="${esc((l.kind + ' ' + l.name).toUpperCase())}">`).join('')}</datalist>` + S.scenes.map((s, i) => `<div class="card sc" data-i="${i}"><span class="hd" draggable="true" data-dr="${i}" title="Arrastrar">⠿ ${i + 1}</span><div><input list="dl" data-k="scenes.${i}.head" value="${esc(s.head)}" placeholder="INT. CAFÉ – DÍA"><textarea data-k="scenes.${i}.sum" placeholder="¿Qué ocurre y qué cambia en la escena?" style="margin-top:6px">${esc(s.sum)}</textarea></div><div class="col"><button class="btn g" data-a="up" data-i="${i}">↑</button><button class="btn g" data-a="dn" data-i="${i}">↓</button><button class="btn g" data-a="dels" data-i="${i}">✕</button></div></div>`).join('') + '<button class="btn" data-a="adds">+ Escena</button>',
-  treat: () => head('Tratamiento', 'La historia completa en prosa y en presente, de principio a fin, final incluido. Poco diálogo: cuenta lo que se ve y se siente.') + f('treat', 'Tratamiento', 'ta', 'Empieza aquí…').replace('<textarea', '<textarea style="min-height:60vh"') + '<p class="row"><span class="mu" data-c="treat" data-u="w"></span><button class="btn g" data-a="skel">Añadir la escaleta como esqueleto</button></p>',
-  script: () => renderScriptView(),
-  notes: () => head('Notas', 'Ideas sueltas, notas de investigación y apuntes creativos para el desarrollo de tu historia.') +
-    (!S.notes.length ? '<p class="mu" style="margin-bottom:16px">Aún no hay notas. Crea tu primera nota con el botón de abajo.</p>' : '') +
-    S.notes.map((n, i) => `<div class="card"><div class="row"><input data-k="notes.${i}.t" value="${esc(n.t)}" placeholder="Título de la nota" style="flex:1"><button class="btn g" data-a="deln" data-i="${i}" title="Eliminar nota">✕</button></div><textarea data-k="notes.${i}.b" placeholder="Escribe aquí tu nota, idea, referencia…" style="margin-top:8px">${esc(n.b)}</textarea></div>`).join('') +
-    '<button class="btn" data-a="addn">+ Nueva nota</button>',
-  vers: () => head('Historial', 'Guarda instantáneas completas de tu proyecto para experimentar sin miedo y poder volver atrás.') +
-    (S.collab ?
-      `<div class="card" style="margin-bottom:14px;background:var(--ac-glow);border-left:3px solid var(--ac)">
-        <b style="font-size:14px;color:var(--ink)">👥 Versiones colaborativas</b><br>
-        <span class="mu" style="font-size:13px;display:block;margin-top:2px">
-          Guarda versiones identificadas con tu nombre para que tu compañero sepa qué cambios hiciste y cuándo.
-        </span>
-      </div>` : '') +
-    `<div class="card" style="margin-bottom:20px">
-      <b style="font-size:15px;display:block;margin-bottom:4px">Guardar versión actual</b>
-      <span class="mu" style="font-size:13px;display:block;margin-bottom:12px">
-        Crea un punto de restauración con todo el contenido actual del proyecto (guion, personajes, escaleta, notas).
-      </span>
-      <div class="row">
-        <input id="vl" placeholder="${S.collab ? 'Ej. Revisión ' + esc(localStorage.getItem('guionlab-writer-name') || 'Rafa') + ' - Nuevas escenas' : 'Nombre de la versión, p. ej. Borrador 1, Antes de cambiar final…'}" style="flex:1">
-        <button class="btn" data-a="sv">Guardar versión</button>
-      </div>
-    </div>` +
-    '<h2>Historial de versiones</h2>' +
-    (!S.vers.length ? '<p class="mu">Aún no has guardado ninguna versión de este proyecto.</p>' :
-      S.vers.map((v, i) => `<div class="card row" style="align-items:center;margin-bottom:10px"><div style="flex:1"><b style="font-size:15px">${esc(v.l)}</b><br><span class="mu" style="font-size:13px">Guardada el ${esc(v.d)}</span></div><button class="btn g" data-a="rv" data-i="${i}" title="Restaurar el proyecto a esta versión">Restaurar</button><button class="btn g" data-a="delv" data-i="${i}" title="Eliminar del historial">✕</button></div>`).join('')),
-  dos: () => {
-    const c = S.cover, P = s => `<p class="pre">${esc(s)}</p>`, L = S.locs.filter(l => l.name);
-    const mode = S.worldMode === 'realistic' ? 'realistic' : 'fantasy';
-    const currentTpl = WORLD_TEMPLATES[mode] || WORLD_TEMPLATES.fantasy;
-    const worldEntries = currentTpl.sections.map(s => {
-      const filled = s.fields.filter(([fid]) => S.world && S.world[fid] && S.world[fid].trim());
-      if (!filled.length) return '';
-      return `<h3>${s.title}</h3>` + filled.map(([fid, title]) => `<p class="pre"><b>${title}</b><br>${esc(S.world[fid])}</p>`).join('');
-    }).filter(Boolean);
-    if (S.world && S.world.free && S.world.free.trim()) {
-      worldEntries.push('<h3>Construcción libre y notas del mundo</h3>' + P(S.world.free));
-    }
-    const worldDossierHtml = worldEntries.length ? (`<h2>Lógica del Mundo (${currentTpl.name})</h2>` + worldEntries.join('')) : '';
-
-    return '<div class="np"><h1>Dossier</h1><p class="sub">Todo el proyecto en una vista para imprimir o consultar.</p></div>' + `<section class="dc"><div class="big">${esc(c.title || 'Sin título')}</div>` + [c.genre, c.author, c.contact, c.date].filter(Boolean).map(x => `<div class="mu">${esc(x)}</div>`).join('') + '</section>'
-      + (S.tag ? `<p class="tag">«${esc(S.tag)}»</p>` : '') + (S.syn ? '<h2>Sinopsis</h2>' + P(S.syn) : '')
-      + worldDossierHtml
-      + (S.chars.length ? '<h2>Personajes</h2>' + S.chars.map(ch => {
-        const a = ch.a || {};
-        const q = (k, l) => fl(ch, k) ? `<p><b>${l}:</b> ${esc(a[k])}</p>` : '';
-        const nm = id => { const o = S.chars.find(x => x.id == id); return o ? esc(o.name || 'Sin nombre') : ''; };
-        const rs = (ch.rel || []).filter(r => nm(r.to));
-        const meta = [a.role, a.age && 'Edad ' + a.age, a.gender].filter(x => x && x != 'Indefinido').map(esc).join(' · ');
-        const intro = [['one', 'En una línea'], ['long', 'Descripción'], ['dream', 'Dreamcast']].map(x => q(x[0], x[1])).join('');
-        const secs = SECS.map(x => {
-          let body = x[2].map(z => q(z[0], z[1])).join('');
-          if (x[0] === 'rel' && rs.length) body += rs.map(r => `<p><b>${nm(r.to)}</b> · ${esc(r.kind)}${r.note ? '<br>' + esc(r.note) : ''}</p>`).join('');
-          if (!body.trim()) return '';
-          const full = ['fis', 'vida', 'hist'].indexOf(x[0]) !== -1;
-          return `<section class="cs-sec${full ? ' full' : ''}"><div class="cs-sec-head">${x[1]}</div><div class="cs-body">${body}</div></section>`;
-        }).join('');
-        const extra = (a.free ? `<section class="cs-sec full"><div class="cs-sec-head">Construcción libre y notas del personaje</div><div class="cs-body pre">${esc(a.free)}</div></section>` : '') + (fl(ch, 'legacy') ? `<section class="cs-sec full"><div class="cs-sec-head">Notas del formato anterior</div><div class="cs-body pre">${esc(a.legacy)}</div></section>` : '');
-        return `<div class="card char-sheet">`
-          + (safePhoto(ch.photo) ? `<img class="dph" src="${safePhoto(ch.photo)}" alt="">` : '')
-          + `<div class="cs-top"><h3 class="cs-name">${esc(ch.name || 'Sin nombre')}</h3>${meta ? `<div class="cs-meta">${meta}</div>` : ''}</div>`
-          + (intro ? `<div class="cs-intro">${intro}</div>` : '')
-          + `<div class="cs-grid">${secs}${extra}</div></div>`;
-      }).join('') : '')
-      + (L.length ? '<h2>Localizaciones</h2>' + L.map(l => `<p class="pre"><b>${esc(l.kind + ' ' + l.name)}</b><br>${esc(l.desc)}</p>`).join('') : '')
-      + (S.scenes.length ? '<h2>Escaleta</h2><ol>' + S.scenes.map(s => `<li><b>${esc(s.head)}</b> ${esc(s.sum)}</li>`).join('') + '</ol>' : '')
-      + (S.treat ? '<h2>Tratamiento</h2>' + P(S.treat) : '');
-  },
-  config: () => head('Ajustes', 'Opciones generales y preferencias visuales de la aplicación.') +
-    (currentId ?
-      `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:18px 20px;gap:20px;margin-bottom:14px">
-        <div style="flex:1">
-          <b style="font-size:16px;display:block;margin-bottom:4px">Modalidad de trabajo del proyecto</b>
-          <span class="mu" style="font-size:14px;line-height:1.4;display:block">
-            ${S.collab ? '👥 <b>Modo Colaborativo activo:</b> Sincronización en vivo con Google Drive, OneDrive o Dropbox para escribir a 4 manos.' : '👤 <b>Modo Individual activo:</b> Proyecto para escribir en solitario en este equipo.'}
-          </span>
-        </div>
-        <div class="row" style="gap:6px;flex:none">
-          <button class="btn sm ${S.collab ? 'g' : ''}" data-a="setmode" data-v="solo">👤 Individual</button>
-          <button class="btn sm ${S.collab ? '' : 'g'}" data-a="setmode" data-v="collab">👥 Colaborativo</button>
-        </div>
-      </div>` :
-      `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:18px 20px;gap:20px;margin-bottom:14px">
-        <div style="flex:1">
-          <b style="font-size:16px;display:block;margin-bottom:4px">Modalidad de trabajo</b>
-          <span class="mu" style="font-size:14px;line-height:1.4;display:block">
-            Abre un proyecto para cambiar su modalidad entre Individual o Colaborativo (a 4 manos con Drive, OneDrive o Dropbox).
-          </span>
-        </div>
-      </div>`
-    ) +
-    `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:18px 20px;gap:20px;margin-bottom:14px">
-      <div style="flex:1">
-        <b style="font-size:16px;display:block;margin-bottom:4px">Tema de la interfaz</b>
-        <span class="mu" style="font-size:14px;line-height:1.4;display:block">
-          Elige entre modo claro, modo oscuro o seguir automáticamente la configuración de tu sistema operativo.
-        </span>
-      </div>
-      <div class="row" style="gap:6px;flex:none">
-        <button class="btn sm ${CFG.theme === 'light' ? '' : 'g'}" data-a="settheme" data-v="light" title="Fijar modo claro siempre">☀ Claro</button>
-        <button class="btn sm ${CFG.theme === 'dark' ? '' : 'g'}" data-a="settheme" data-v="dark" title="Fijar modo oscuro siempre">🌙 Oscuro</button>
-        <button class="btn sm ${(!CFG.theme || CFG.theme === 'auto') ? '' : 'g'}" data-a="settheme" data-v="auto" title="Seguir la preferencia del sistema operativo">💻 Automático</button>
-      </div>
-    </div>` +
-    `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:18px 20px;gap:20px">
-      <div style="flex:1">
-        <b style="font-size:16px;display:block;margin-bottom:4px">Recuadro de enfoque en el guion</b>
-        <span class="mu" style="font-size:14px;line-height:1.4;display:block">
-          Muestra un recuadro sombreado sobre la línea activa y la etiqueta del tipo de bloque (ESCENA, ACCIÓN, PERSONAJE...) mientras escribes. Si lo desactivas, la hoja se ve completamente limpia como en una máquina de escribir.
-        </span>
-      </div>
-      <label class="switch" title="Activar / Desactivar recuadro">
-        <input type="checkbox" id="cfg-focusbox" ${CFG.scriptFocusBox ? 'checked' : ''} data-a="togglefocusbox">
-        <span class="slider"></span>
-      </label>
-    </div>` +
-    `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:18px 20px;gap:20px;margin-top:14px">
-      <div style="flex:1">
-        <b style="font-size:16px;display:block;margin-bottom:4px">Actualizaciones automáticas</b>
-        <span class="mu" style="font-size:14px;line-height:1.4;display:block">
-          Versión instalada: <b id="cfg-app-version">${appVersion ? 'v' + esc(appVersion) : '…'}</b> · Conectado con GitHub Releases.
-          <span id="cfg-update-status" style="display:block;margin-top:4px;color:var(--ac);font-weight:600"></span>
-        </span>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:6px;flex:none">
-        <button class="btn g sm" data-a="checkupdatebtn" style="padding:8px 14px;font-weight:600">🔍 Buscar actualizaciones</button>
-        <button class="btn g sm" data-a="whatsnew" style="padding:6px 14px">📋 Ver novedades</button>
-      </div>
-    </div>`
-};
-
-function renderLauncher() {
-  const list = getRecents();
-  let cardsHtml = '';
-  if (list.length) {
-    cardsHtml = '<div class="pc-list">' + list.map(item => {
-      const isSaved = !!item.path;
-      const badge = isSaved ? '<span class="pc-badge saved">Archivo .guion</span>' : '<span class="pc-badge">Borrador local</span>';
-      const collabBadge = item.collab ? '<span class="pc-badge" style="background:var(--ac-glow);color:var(--ink);border:1px solid var(--ac)">👥 Colaborativo</span>' : '';
-      const metaParts = [];
-      if (item.author) metaParts.push('Por ' + esc(item.author));
-      if (item.genre) metaParts.push(esc(item.genre));
-      if (item.scenes) metaParts.push(item.scenes + ' ' + (item.scenes === 1 ? 'escena' : 'escenas'));
-      if (item.chars) metaParts.push(item.chars + ' ' + (item.chars === 1 ? 'personaje' : 'personajes'));
-      const metaLine = metaParts.length ? `<div class="pc-meta">${metaParts.join(' · ')}</div>` : '';
-      const dateTxt = 'Modificado ' + timeAgo(item.updatedAt);
-      const pathTxt = item.path
-        ? `<span class="pc-path" title="${esc(item.path)}">📄 ${esc(item.path)}</span>`
-        : '<span class="pc-path" title="Borrador guardado en la memoria interna de la aplicación (LocalStorage). Usa «Guardar archivo» para exportarlo a tu disco.">💾 Memoria interna de la app (Borrador)</span>';
-      const searchTerms = esc(((item.title || '') + ' ' + (item.genre || '') + ' ' + (item.author || '')).toLowerCase());
-
-      return `<div class="pc-card" data-a="openproj" data-id="${esc(item.id)}" data-search="${searchTerms}">
-        <div class="pc-top">
-          <h2 class="pc-title">${esc(item.title || 'Proyecto sin título')}</h2>
-          <div style="display:flex;gap:6px">${collabBadge}${badge}</div>
-        </div>
-        ${metaLine}
-        <div class="pc-bot">
-          <span>${dateTxt} · ${pathTxt}</span>
-          <div class="pc-btns">
-            <button class="btn sm" data-a="openproj" data-id="${esc(item.id)}">Abrir</button>
-            <button class="btn g sm" data-a="renameproj" data-id="${esc(item.id)}" title="Cambiar título del proyecto y renombrar archivo físico en disco">✏️ Renombrar</button>
-            ${item.path ? `<button class="btn g sm" data-a="showfolder" data-path="${esc(item.path)}" title="Ver archivo en el Explorador">Carpeta</button>` : `<button class="btn g sm" data-a="savedrafttofile" data-id="${esc(item.id)}" title="Guardar este borrador como archivo .guion físico en tu disco">💾 Guardar archivo</button>`}
-            <button class="btn g sm" data-a="delproj" data-id="${esc(item.id)}" title="Eliminar proyecto del almacenamiento">🗑️ Eliminar</button>
-          </div>
-        </div>
-      </div>`;
-    }).join('') + '<p id="no-search-results" class="mu" style="display:none;text-align:center;padding:36px">No se encontraron proyectos con ese texto.</p></div>';
-  } else {
-    cardsHtml = `<div class="l-empty">
-      <h2>¡Bienvenido a GuionLab!</h2>
-      <p>Crea tu primer guion o abre un proyecto existente desde tu ordenador.</p>
-      <button class="btn" data-a="newproj"><strong>+ Crear mi primer proyecto</strong></button>
-    </div>`;
-  }
-
-  const searchHtml = list.length > 2 ? `<div class="l-search"><input type="search" id="search-proj" placeholder="Buscar proyecto por título, género o autor…"></div>` : '';
-
-  return `<div class="launcher">
-    <div class="l-hero">
-      <div class="l-hero-brand">
-        <div class="l-hero-logo-box">
-          <img src="icon.png" alt="GuionLab" class="l-hero-logo">
-        </div>
-        <div class="l-hero-text">
-          <div class="l-hero-title-row">
-            <h1 class="l-app-title">GuionLab</h1>
-            <span class="brand-badge l-hero-badge">STUDIO</span>
-          </div>
-          <p class="l-hero-subtitle">Preproducción y escritura cinematográfica profesional</p>
-        </div>
-      </div>
-    </div>
-
-    <div class="l-head">
-      <div>
-        <h2 class="l-sec-title">Mis Proyectos</h2>
-        <p class="sub" style="margin:0">Elige un proyecto para continuar escribiendo o empieza uno nuevo.</p>
-      </div>
-      <div class="l-actions">
-        <button class="btn" data-a="newproj"><strong>+ Nuevo proyecto</strong></button>
-        <button class="btn g" data-a="fopen">📂 Abrir archivo…</button>
-        <button class="btn g" data-a="openhelp">❓ Ayuda</button>
-      </div>
-    </div>
-    ${searchHtml}
-    ${cardsHtml}
-
-    <div class="launcher-footer">
-      <span class="lf-left">Developed by Rafa Dobón</span>
-      <span class="lf-right" id="launcher-version">${appVersion ? 'v' + esc(appVersion) : ''}</span>
-    </div>
-  </div>`;
-}
-
-function getScriptStats() {
-  const blocks = S.script || [];
-  const scenes = blocks.filter(b => b.type === 'scene').length;
-  let totalWords = 0;
-  blocks.forEach(b => {
-    const t = (b.text || '').trim();
-    if (t) totalWords += t.split(/\s+/).length;
-  });
-  const pages = Math.max(1, paginateScript(blocks).length);
-  return { scenes, words: totalWords, pages };
-}
-
-function renderPagesHtml(paginated, start = 0, end = paginated.length - 1) {
-  const totalPages = paginated.length;
-  return paginated.slice(start, end + 1).map((pageItems, localIdx) => {
-    const pageIdx = start + localIdx;
-    const pageNum = pageIdx + 1;
-    const blocksHtml = pageItems.map(item => {
-      const b = item.block;
-      const i = item.index;
-      let val = b.text || '';
-      if (b.type === 'character') val = val.toUpperCase();
-      else if (b.type === 'parenthetical' && val.trim()) val = formatParenthetical(val);
-      return `
-      <div class="sb-block sb-${b.type}" data-i="${i}" data-type="${b.type}">
-        <textarea data-si="${i}" placeholder="${getPlaceholderForType(b.type)}" rows="1">${esc(val)}</textarea>
-        <span class="sb-badge">${SCRIPT_TYPE_LABELS[b.type] || b.type}</span>
-      </div>`;
-    }).join('');
-
-    return `
-      <div class="script-page-sheet" data-page="${pageNum}">
-        <div class="script-page-header">
-          <span class="script-page-num">${pageNum > 1 ? pageNum + '.' : ''}</span>
-        </div>
-        <div class="script-page-body">
-          ${blocksHtml}
-        </div>
-        <div class="script-page-footer">
-          <span>Pág. ${pageNum} de ${totalPages}</span>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
 function computeBlockPageMap() {
-  blockPageMap = [];
-  scriptPages.forEach((items, p) => items.forEach(item => { blockPageMap[item.index] = p; }));
+  blockPageMap = computeBlockPageMapFor(scriptPages);
 }
 
 function syncPaginationState() {
@@ -1562,16 +590,11 @@ function visiblePageRange() {
   const wrap = M.querySelector('.script-pages-wrap');
   if (!wrap) return [0, Math.min(4, scriptPages.length - 1)];
   const wrapTop = wrap.getBoundingClientRect().top + window.scrollY;
-  const first = Math.floor((window.scrollY - wrapTop) / PAGE_STEP) - 1;
-  const span = Math.ceil((window.innerHeight || 800) / PAGE_STEP) + 3;
-  const start = Math.max(0, Math.min(first, scriptPages.length - 1));
-  const end = Math.max(start, Math.min(scriptPages.length - 1, first + span));
-  return [start, end];
+  return computeVisiblePageRange(scriptPages.length, wrapTop, window.scrollY, window.innerHeight);
 }
 
 function updateScriptStats() {
-  const stats = getScriptStats();
-  const statsTxt = `~${stats.pages} ${stats.pages === 1 ? 'pág' : 'págs'} · ${stats.scenes} escenas · ${stats.words} palabras`;
+  const statsTxt = formatScriptStats(getScriptStats());
   const stEl = document.querySelector('.script-stats span');
   if (stEl) stEl.textContent = statsTxt;
   const fsStats = $('#fs-stats');
@@ -1615,10 +638,7 @@ function renderScriptWindow(targetBlockIndex, cursorOffset = 0, doFocus = true) 
     }
   }
 
-  const before = start > 0 ? `<div class="script-page-spacer" style="height:${start * PAGE_STEP - 36}px"></div>` : '';
-  const afterPages = scriptPages.length - 1 - end;
-  const after = afterPages > 0 ? `<div class="script-page-spacer" style="height:${afterPages * PAGE_STEP - 36}px"></div>` : '';
-  wrap.innerHTML = before + renderPagesHtml(scriptPages, start, end) + after;
+  wrap.innerHTML = renderScriptWindowHtml(scriptPages, start, end);
   renderedStart = start;
   renderedEnd = end;
   updateScriptStats();
@@ -1658,164 +678,20 @@ function onScriptScroll() {
 }
 window.addEventListener('scroll', onScriptScroll, { passive: true });
 
-function renderRefContent() {
-  if (scriptRefTab === 'chars') {
-    if (!S.chars || !S.chars.length) return '<p class="mu">Aún no hay personajes en este proyecto.</p>';
-    return S.chars.map(c => `
-      <div class="card" style="font-size:13px">
-        <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
-          <span class="av" style="background:${safeColor(c.color)};width:26px;height:26px;font-size:12px">${safePhoto(c.photo) ? `<img src="${safePhoto(c.photo)}">` : esc((c.name || '?').charAt(0).toUpperCase())}</span>
-          <b>${esc(c.name || 'Sin nombre')}</b>
-          <span class="mu" style="font-size:12px">${esc(c.a?.role || '')}</span>
-        </div>
-        ${c.a?.one ? `<p style="margin:4px 0"><b>En una línea:</b> ${esc(c.a.one)}</p>` : ''}
-        ${c.a?.pers ? `<p style="margin:4px 0"><b>Personalidad:</b> ${esc(c.a.pers)}</p>` : ''}
-        ${c.a?.habla ? `<p style="margin:4px 0"><b>Forma de hablar:</b> ${esc(c.a.habla)}</p>` : ''}
-        ${c.a?.need ? `<p style="margin:4px 0"><b>Necesidad:</b> ${esc(c.a.need)}</p>` : ''}
-        ${c.a?.free ? `<p style="margin:4px 0;white-space:pre-wrap"><b>Notas libres:</b> ${esc(c.a.free)}</p>` : ''}
-      </div>
-    `).join('');
-  }
-  if (scriptRefTab === 'board') {
-    if (!S.scenes || !S.scenes.length) return '<p class="mu">Aún no hay escenas en la escaleta.</p>';
-    return S.scenes.map((s, i) => `
-      <div class="card" style="font-size:13px">
-        <b>${i + 1}. ${esc(s.head || 'Sin encabezado')}</b>
-        <p style="margin:4px 0 0" class="mu">${esc(s.sum || '')}</p>
-      </div>
-    `).join('');
-  }
-  if (scriptRefTab === 'treat') {
-    if (!S.treat) return '<p class="mu">No hay texto en el tratamiento todavía.</p>';
-    return `<div class="card pre" style="font-size:13px;white-space:pre-wrap">${esc(S.treat)}</div>`;
-  }
-  if (scriptRefTab === 'str') {
-    const bs = TPL[S.tpl][1];
-    return bs.map((b, i) => b[0] == '#' ? `<h4 style="font-size:14px;margin:12px 0 4px;color:var(--ac)">${esc(b.slice(1))}</h4>` : `
-      <div class="card" style="font-size:13px">
-        <b>${esc(b)}</b>
-        <p style="margin:4px 0 0" class="mu">${esc(S.beats[S.tpl + '-' + i] || 'Sin definir')}</p>
-      </div>
-    `).join('');
-  }
-  if (scriptRefTab === 'locs') {
-    if (!S.locs || !S.locs.length) return '<p class="mu">No hay localizaciones creadas.</p>';
-    return S.locs.map(l => `
-      <div class="card" style="font-size:13px">
-        <b>${esc(l.kind + ' ' + l.name)}</b>
-        ${l.desc ? `<p style="margin:4px 0 0" class="mu">${esc(l.desc)}</p>` : ''}
-      </div>
-    `).join('');
-  }
-  if (scriptRefTab === 'notes') {
-    if (!S.notes || !S.notes.length) return '<p class="mu">No hay notas creadas.</p>';
-    return S.notes.map(n => `
-      <div class="card" style="font-size:13px">
-        <b>${esc(n.t || 'Nota')}</b>
-        <p style="margin:4px 0 0;white-space:pre-wrap" class="mu">${esc(n.b || '')}</p>
-      </div>
-    `).join('');
-  }
-  if (scriptRefTab === 'world') {
-    const mode = S.worldMode === 'realistic' ? 'realistic' : 'fantasy';
-    const currentTpl = WORLD_TEMPLATES[mode] || WORLD_TEMPLATES.fantasy;
-    const entries = currentTpl.sections.map(s => {
-      const filled = s.fields.filter(([fid]) => S.world && S.world[fid] && S.world[fid].trim());
-      if (!filled.length) return '';
-      return `
-        <div class="card" style="font-size:13px;margin-bottom:8px">
-          <b>${s.icon} ${s.title}</b>
-          ${filled.map(([fid, title]) => `<div style="margin-top:6px"><b>${title}</b><p style="margin:2px 0 0;white-space:pre-wrap" class="mu">${esc(S.world[fid])}</p></div>`).join('')}
-        </div>
-      `;
-    }).filter(Boolean);
-    if (S.world && S.world.free && S.world.free.trim()) {
-      entries.push(`
-        <div class="card" style="font-size:13px;margin-bottom:8px">
-          <b>📝 Construcción libre del mundo</b>
-          <p style="margin:4px 0 0;white-space:pre-wrap" class="mu">${esc(S.world.free)}</p>
-        </div>
-      `);
-    }
-    if (!entries.length) return '<p class="mu">Aún no has añadido datos en la pestaña Mundo.</p>';
-    return entries.join('');
-  }
-  if (scriptRefTab === 'syn') {
-    return `
-      <div class="card" style="font-size:13px">
-        <b>Tagline:</b>
-        <p class="mu" style="font-style:italic;margin:4px 0 8px">«${esc(S.tag || 'Sin tagline')}»</p>
-        <b>Sinopsis:</b>
-        <p class="mu" style="white-space:pre-wrap;margin:4px 0 0">${esc(S.syn || 'Sin sinopsis')}</p>
-      </div>
-    `;
-  }
-  return '';
-}
-
 function renderScriptView() {
   if (!S.script || !S.script.length) {
     S.script = [{ id: uid(), type: 'scene', text: '' }];
   }
-  const stats = getScriptStats();
-  const activeBlock = S.script[curScriptBlock] || S.script[0];
-  const activeType = activeBlock ? activeBlock.type : 'action';
-
-  const pillsHtml = SCRIPT_TYPES.map(st => `
-    <button class="${st[0] === activeType ? 'on' : ''}" data-a="setscripttype" data-type="${st[0]}" title="Formatear como ${st[1]} (Tab / Ctrl+1..6)">
-      ${st[2]} ${st[1]}
-    </button>
-  `).join('');
-
-  const refHtml = `
-    <div class="ref-pane">
-      <div class="ref-head">
-        <b>Panel de referencia</b>
-        <select class="ref-select" data-a="pickref">
-          <option value="chars"${scriptRefTab === 'chars' ? ' selected' : ''}>👤 Personajes (${(S.chars || []).length})</option>
-          <option value="world"${scriptRefTab === 'world' ? ' selected' : ''}>🌍 Mundo</option>
-          <option value="board"${scriptRefTab === 'board' ? ' selected' : ''}>🎞 Escaleta (${(S.scenes || []).length})</option>
-          <option value="treat"${scriptRefTab === 'treat' ? ' selected' : ''}>📖 Tratamiento</option>
-          <option value="str"${scriptRefTab === 'str' ? ' selected' : ''}>📐 Estructura</option>
-          <option value="locs"${scriptRefTab === 'locs' ? ' selected' : ''}>📍 Lugares (${(S.locs || []).length})</option>
-          <option value="notes"${scriptRefTab === 'notes' ? ' selected' : ''}>💡 Notas (${(S.notes || []).length})</option>
-          <option value="syn"${scriptRefTab === 'syn' ? ' selected' : ''}>📌 Sinopsis</option>
-        </select>
-      </div>
-      <div class="ref-body">${renderRefContent()}</div>
-    </div>
-  `;
-
-  const statsTxt = `~${stats.pages} ${stats.pages === 1 ? 'pág' : 'págs'} · ${stats.scenes} escenas · ${stats.words} palabras`;
+  const { html, statsText } = renderScriptViewHtml({
+    S,
+    curScriptBlock,
+    scriptSplit,
+    scriptRefTab,
+    refContentHtml: renderRefContent()
+  });
   const fsStats = $('#fs-stats');
-  if (fsStats) fsStats.textContent = statsTxt;
-
-  return `
-    <div class="script-wrap">
-      <div class="script-toolbar">
-        <div class="format-pills">
-          ${pillsHtml}
-        </div>
-        <div class="script-tools-right">
-          <div class="script-stats">
-            <span>${statsTxt}</span>
-          </div>
-          <span class="script-overflow-warning" style="display:none"></span>
-          ${S.scenes && S.scenes.length && S.script.length <= 1 && !S.script[0].text ? `<button class="btn g sm" data-a="importescaleta" title="Importar escenas de la escaleta">+ Importar escaleta</button>` : ''}
-          <button class="btn ${scriptSplit ? '' : 'g'} sm" data-a="togglesplit" title="Mostrar u ocultar panel de referencias lateral">
-            ${scriptSplit ? '✕ Cerrar panel' : '◫ Panel de referencias'}
-          </button>
-          <button class="btn g sm" data-a="togglescriptfs" title="Escribir a pantalla completa sin distracciones">
-            ⛶ Pantalla completa
-          </button>
-        </div>
-      </div>
-      <div class="script-split-wrap${scriptSplit ? '' : ' no-split'}">
-        <div class="script-pages-wrap"></div>
-        ${scriptSplit ? refHtml : ''}
-      </div>
-    </div>
-  `;
+  if (fsStats) fsStats.textContent = statsText;
+  return html;
 }
 
 function setScriptBlockType(i, type) {
@@ -1948,56 +824,9 @@ function importEscaletaToScript() {
 
 async function fPdfScript() {
   const title = S.cover?.title || 'Guion';
-  const author = S.cover?.author || '';
-  const contact = S.cover?.contact || '';
-  const date = S.cover?.date || '';
-
-  const titlePageHtml = `
-    <div class="script-title-page" style="page-break-after:always;break-after:page;width:210mm;height:297mm;min-height:297mm;max-height:297mm;display:flex;flex-direction:column;justify-content:space-between;text-align:center;font-family:'Courier Prime',Courier,monospace;font-size:12pt;font-weight:normal;line-height:1.4;padding:60mm 25.4mm 30mm 38.1mm;box-sizing:border-box;background:#ffffff;color:#000000">
-      <div></div>
-      <div>
-        <div style="font-size:12pt;font-weight:normal;letter-spacing:1px;text-transform:uppercase;margin:0 0 24px;color:#000">${esc(title)}</div>
-        ${author ? `<div style="font-size:12pt;font-weight:normal;margin:0 0 12px;color:#000">por</div><div style="font-size:12pt;font-weight:normal;margin:0;color:#000">${esc(author)}</div>` : ''}
-      </div>
-      <div style="display:flex;justify-content:space-between;text-align:left;font-size:12pt;font-weight:normal;color:#000;padding:0">
-        <div>${esc(contact).replace(/\n/g, '<br>')}</div>
-        <div style="text-align:right">${esc(date)}</div>
-      </div>
-    </div>
-  `;
-
-  const blocks = S.script && S.script.length ? S.script : [{ type: 'action', text: '' }];
-  const paginated = paginateScript(blocks);
-  const totalPages = Math.max(1, paginated.length);
-
-  const scriptPagesHtml = paginated.map((pageItems, pageIdx) => {
-    const pageNum = pageIdx + 1;
-    const blocksHtml = pageItems.map(item => {
-      const b = item.block;
-      const text = esc(b.text || '');
-      if (b.type === 'scene') return `<div style="font-weight:normal;text-transform:uppercase;white-space:pre-wrap;margin-top:22px;margin-bottom:8px;page-break-after:avoid">${esc(b.text.toUpperCase())}</div>`;
-      if (b.type === 'character') return `<div style="font-weight:normal;text-transform:uppercase;white-space:pre-wrap;margin-left:37%;width:40%;margin-top:14px;margin-bottom:0;page-break-after:avoid">${esc(b.text.toUpperCase())}</div>`;
-      if (b.type === 'parenthetical') return `<div style="font-weight:normal;white-space:pre-wrap;margin-left:27%;width:36%;margin-bottom:0;page-break-after:avoid">${esc(formatParenthetical(b.text))}</div>`;
-      if (b.type === 'dialogue') return `<div style="font-weight:normal;white-space:pre-wrap;margin-left:17%;width:62%;margin-bottom:14px">${text}</div>`;
-      if (b.type === 'transition') return `<div style="font-weight:normal;text-align:right;white-space:pre-wrap;margin-left:auto;width:40%;text-transform:uppercase;margin-top:16px;margin-bottom:16px">${esc(b.text.toUpperCase())}</div>`;
-      return `<div style="font-weight:normal;white-space:pre-wrap;margin-bottom:12px">${text}</div>`;
-    }).join('');
-
-    return `
-      <div class="script-page-sheet" style="page-break-after:${pageNum < totalPages ? 'always' : 'auto'};break-after:${pageNum < totalPages ? 'page' : 'auto'};width:210mm;height:297mm;min-height:297mm;max-height:297mm;padding:25.4mm 25.4mm 25.4mm 38.1mm;box-sizing:border-box;background:#ffffff;color:#000000;overflow:hidden">
-        <div style="height:24px;display:flex;justify-content:flex-end;font-size:12pt;font-weight:normal;margin-bottom:8px">
-          <span>${pageNum > 1 ? pageNum + '.' : ''}</span>
-        </div>
-        <div>
-          ${blocksHtml}
-        </div>
-      </div>
-    `;
-  }).join('');
-
   const savedPrint = beginPrintStyles();
   document.body.classList.add('printing-script');
-  M.innerHTML = `<div class="script-print-container" style="font-family:'Courier Prime',Courier,monospace;font-size:12pt;line-height:1.25;font-weight:normal;color:#000;background:#ffffff;width:210mm;margin:0 auto">${titlePageHtml}${scriptPagesHtml}</div>`;
+  M.innerHTML = renderScriptPrintHtml(S);
 
   st('Generando PDF del guion…');
   let p = null;
@@ -2076,7 +905,14 @@ function render() {
     nav.innerHTML = renderNavBar();
   }
   M.className = tab == 'script' ? ('script' + (scriptSplit ? '' : ' no-split')) : tab;
-  M.innerHTML = V[tab]();
+  if (tab === 'chars' && (cur == null || cur >= S.chars.length)) {
+    cur = S.chars.length ? 0 : null;
+  }
+  let lastWriterName = '';
+  try { lastWriterName = localStorage.getItem('guionlab-writer-name') || ''; } catch (e) {}
+  M.innerHTML = renderTabView(tab, {
+    S, cur, op, CFG, currentId, appVersion, lastWriterName, renderScriptView
+  });
   setTtl();
   cnt();
   updateHeaderHeight();
@@ -2102,39 +938,12 @@ function mv(a, b) {
   render();
 }
 
-const SNAPSHOT_BUDGET = 3 * 1024 * 1024; // tope de instantáneas dentro del .guion
-
 function snap(l) {
-  const raw = JSON.stringify({ ...S, vers: [] });
-  let s = raw;
-  try {
-    const gz = api.compress ? api.compress(raw) : null;
-    if (gz) s = 'gz:' + gz;
-  } catch (e) {}
-  S.vers.unshift({ l, d: new Date().toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' }), s });
-  S.vers = S.vers.slice(0, 20);
-
-  // Conserva las más recientes sin pasar del presupuesto (evita superar la
-  // cuota de localStorage y hace que guardar siga siendo rápido).
-  let total = 0;
-  const kept = [];
-  for (const v of S.vers) {
-    const size = typeof v.s === 'string' ? v.s.length : 0;
-    if (kept.length && total + size > SNAPSHOT_BUDGET) break;
-    kept.push(v);
-    total += size;
-  }
-  S.vers = kept;
+  S.vers = createSnapshotList(S, l, api.compress);
 }
 
 function readSnapshot(s) {
-  if (typeof s === 'string') {
-    if (s.startsWith('gz:')) {
-      try { return api.decompress ? api.decompress(s.slice(3)) : null; } catch (e) { return null; }
-    }
-    return s;
-  }
-  return s && typeof s === 'object' ? JSON.stringify(s) : null;
+  return readSnapshotCore(s, api.decompress);
 }
 
 function deleteCharIndex(idx) {
@@ -2158,16 +967,7 @@ function deleteCharIndex(idx) {
 function showGlobalSearch() {
   const modal = $('#modal-container');
   if (!modal) return;
-  modal.innerHTML = `
-    <div class="modal-card wide">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px">
-        <h2 style="margin:0;font-size:19px">🔍 Buscar en el proyecto</h2>
-        <button class="btn g sm" data-a="cancelmodal" style="padding:5px 9px">✕</button>
-      </div>
-      <input id="gsearch" placeholder="Buscar en personajes, mundo, escaleta, guion…" autocomplete="off">
-      <div id="gresults"></div>
-      <p class="mu" style="font-size:12px;margin:10px 0 0">Ctrl + F para volver a abrir · Esc para cerrar</p>
-    </div>`;
+  modal.innerHTML = renderGlobalSearchModalHtml();
   modal.style.display = 'flex';
   const inp = $('#gsearch');
   if (inp) { inp.focus(); inp.select(); }
@@ -2194,26 +994,7 @@ function renderSearchResults() {
 function showWhatsNew(current, versions) {
   const modal = $('#modal-container');
   if (!modal) return;
-  const html = versions && versions.length ? versions.map(v => {
-    const notes = RELEASE_NOTES[v] || ['Cambios varios y correcciones.'];
-    return `<h3 style="font-size:15px;margin:16px 0 4px;color:var(--ac)">Versión ${esc(v)}</h3><ul style="margin:0;padding-left:20px;color:var(--ink);font-size:13.5px;line-height:1.6">${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
-  }).join('') : `<ul style="margin:0;padding-left:20px"><li>Actualizado a la versión ${esc(current)}. Consulta los cambios en GitHub Releases.</li></ul>`;
-
-  modal.innerHTML = `
-    <div class="modal-card wide">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
-        <div>
-          <h2 style="margin:0;font-size:20px">🎉 Novedades de GuionLab</h2>
-          <p class="sub" style="margin:2px 0 0">Ahora tienes la versión <b>${esc(current)}</b>. Esto es lo que ha cambiado.</p>
-        </div>
-        <button class="btn g sm" data-a="cancelmodal" style="padding:5px 9px">✕</button>
-      </div>
-      <div style="margin-top:6px">${html}</div>
-      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:20px">
-        <button class="btn g" data-a="openreleasepage">Ver en GitHub ↗</button>
-        <button class="btn" data-a="cancelmodal">Entendido</button>
-      </div>
-    </div>`;
+  modal.innerHTML = renderWhatsNewModalHtml(current, versions);
   modal.style.display = 'flex';
 }
 
